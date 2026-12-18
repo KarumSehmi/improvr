@@ -3,7 +3,7 @@
  * stopped fining and started forgiving. Pure functions, so they're easy to test.
  */
 import { allHabits, timeCounts, sleepTargets, type Habit } from './config';
-import { addDays, diffDays, type DateKey } from './dates';
+import { type DateKey } from './dates';
 import { hasAnswers } from './engine';
 import type { DayLog, Settings } from './types';
 
@@ -62,19 +62,20 @@ export function applyPicks(settings: Settings, groups: PickGroup[], picked: Set<
   return { hiddenHabits: [...hidden], workoutTarget };
 }
 
+/** The day the fresh start began. */
+export const FRESH_START = '2026-12-18';
+
 /**
- * The weeks you were away become a break, so they don't count against you: from the day after the last day
- * you logged anything, to yesterday. Only for a gap of a few days or more (null otherwise).
+ * Day 1 of the fresh start: everything counts from here, and nothing before it (your history's still saved,
+ * and the start date can be moved back in Settings). It's the day it began, or if you didn't open the app
+ * until later, the first day you logged anything since then, so days you never saw don't count as missed.
  */
-export function awayBreak(days: Record<DateKey, DayLog>, today: DateKey, startDate: DateKey): { from: DateKey; to: DateKey } | null {
-  const logged = Object.keys(days)
-    .filter((d) => d < today && d >= startDate && hasAnswers(days[d]))
-    .sort();
-  const last = logged.at(-1);
-  if (!last) return null;
-  const from = addDays(last, 1);
-  const to = addDays(today, -1);
-  return diffDays(to, from) >= 2 ? { from, to } : null;
+export function freshStartDate(days: Record<DateKey, DayLog>, today: DateKey, from: DateKey = FRESH_START): DateKey {
+  if (today <= from) return today;
+  const first = Object.keys(days)
+    .filter((d) => d >= from && d <= today && hasAnswers(days[d]))
+    .sort()[0];
+  return first ?? today;
 }
 
 /**

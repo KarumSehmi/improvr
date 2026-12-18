@@ -73,7 +73,7 @@ The quickest way to log a whole day: everything that's still open, **one big car
 ### Also
 
 - **🆘 Craving SOS** (top of Today): a 10-minute timer with a breathing guide, one thing to do instead, your own reason for quitting, your streak and money saved. "It passed" logs the win (+5 XP).
-- **🌱 Welcome back**: after time away, the gap becomes a break and you pick a handful of habits to start again with. Everything else is switched off, one tap to turn back on.
+- **🌱 Welcome back**: a fresh start from Day 1 (18 Dec 2026): streaks, score and level count from there, with your old history kept. You pick a handful of habits to start again with. Everything else is switched off, one tap to turn back on.
 - **📊 Weekly review** on Mondays after a week you logged: a grade, vs the week before, what went well and what needs work, your nicotine/sleep/card week, and **one focus habit** for the week.
 - **🔔 Smart notifications** only when something needs doing — at most 3 a day, and none on a break. They replace each other and opening the app clears them. Each can be switched off.
 - **Dopamine**: animated ticks, iPhone haptics, little sounds, "+XP" pop-ups, confetti, level-ups, streak milestones and the reward chest.

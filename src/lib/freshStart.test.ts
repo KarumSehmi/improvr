@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { allHabits, defaultSettings } from './config';
 import { addDays, dateKey } from './dates';
 import { summarize } from './engine';
-import { applyPicks, awayBreak, pickGroups, regradeSleep } from './freshStart';
+import { applyPicks, FRESH_START, freshStartDate, pickGroups, regradeSleep } from './freshStart';
 import { runMigrations } from './migrations';
 import { useApp } from './store';
 import type { AppData, DayLog } from './types';
@@ -42,20 +42,19 @@ describe('welcome back', () => {
   });
 });
 
-describe('the time away', () => {
-  const days: Record<string, DayLog> = {
-    '2026-09-21': { done: { pills: true } },
-    '2026-09-22': { mood: 3 },
-    '2026-09-23': {}, // opened but nothing logged
-  };
-
-  it('becomes a break: from the day after you last logged anything, to yesterday', () => {
-    expect(awayBreak(days, '2026-10-20', START)).toEqual({ from: '2026-09-23', to: '2026-10-19' });
+describe('Day 1', () => {
+  it('is the day the fresh start began', () => {
+    expect(freshStartDate({ '2026-12-10': { mood: 3 } }, FRESH_START)).toBe(FRESH_START);
   });
 
-  it("isn't a break if you were only gone a day or two, or never logged at all", () => {
-    expect(awayBreak(days, '2026-09-24', START)).toBeNull();
-    expect(awayBreak({}, '2026-10-20', START)).toBeNull();
+  it("is the first day you logged since then, so days you never opened the app don't count as missed", () => {
+    const days: Record<string, DayLog> = {
+      '2026-12-10': { mood: 3 }, // before the fresh start
+      '2026-12-19': {}, // opened but nothing logged
+      '2026-12-20': { done: { pills: true } },
+    };
+    expect(freshStartDate(days, '2026-12-22')).toBe('2026-12-20');
+    expect(freshStartDate({}, '2026-12-22')).toBe('2026-12-22');
   });
 });
 
@@ -71,9 +70,12 @@ describe('sleep is re-marked on the new scale', () => {
 });
 
 describe('the fresh-start migration', () => {
-  const today = dateKey();
+  // Opened on the day it began, after weeks away.
+  const today = FRESH_START;
   const before = addDays(today, -40);
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 18, 12));
     const days: Record<string, DayLog> = {
       [before]: { done: { pills: true }, times: { sleep: '01:30' } },
     };
@@ -90,17 +92,23 @@ describe('the fresh-start migration', () => {
     });
   });
 
-  it('wipes the fines, turns the time away into a break and re-marks sleep', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('starts again from Day 1, wipes the fines and re-marks sleep, keeping your history', () => {
+    expect(dateKey()).toBe(today);
     runMigrations();
     const { settings: s, days } = useApp.getState();
+    expect(s.startDate).toBe(today);
     expect(s.slipFines).toBeUndefined();
     expect(s.fineAmount).toBeUndefined();
-    expect(s.breaks).toEqual([{ from: addDays(before, 1), to: addDays(today, -1) }]);
     expect(s.features).toEqual({ budget: true }); // the extras go back to off; card spending stays as it was
-    expect(days[before].done).toMatchObject({ pills: true, sleep: true });
+    expect(days[before].done).toMatchObject({ pills: true, sleep: true }); // still there, re-marked
     const data: AppData = { ...useApp.getState(), events: {}, birthdays: {}, todos: {}, spending: {} } as AppData;
-    expect(summarize(data, today).owed).toBe(0);
+    const summary = summarize(data, today);
+    expect(summary.owed).toBe(0);
+    expect(summary.evals.map((e) => e.date)).toEqual([today]); // Day 1
+    expect(summary.totalXp).toBe(0);
     runMigrations(); // only once
-    expect(useApp.getState().settings.breaks).toHaveLength(1);
+    expect(useApp.getState().settings.startDate).toBe(today);
   });
 });

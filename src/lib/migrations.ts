@@ -1,7 +1,7 @@
 /** One-off updates to your data when the app changes, each applied once (and safe on two devices). */
 import { setFrequency } from './actions';
 import { addDays, dateKey } from './dates';
-import { awayBreak, regradeSleep } from './freshStart';
+import { freshStartDate, regradeSleep } from './freshStart';
 import { updateDay, updateSettings, upsert, useApp } from './store';
 
 const STEPS: { id: string; run: () => void }[] = [
@@ -87,22 +87,21 @@ const STEPS: { id: string; run: () => void }[] = [
     },
   },
   {
-    // A fresh start: no more fines for not locking in, and nicotine slips aren't fined any more either (owed fines
-    // are wiped). The weeks away become a break, so they don't count against streaks, stats or overdue jobs. Sleep
-    // and wake are graded now, so past nights are re-marked the same way (up to an hour late still counts). The
-    // welcome-back screen then asks which habits to keep (see freshStart.ts).
+    // A fresh start from 18 Dec 2026: tracking starts again that day, so streaks, score, level and stats all count
+    // from Day 1 (nothing's deleted, and the start date can be moved back in Settings). No more fines for not
+    // locking in, and nicotine slips aren't fined any more either (owed fines are wiped). Sleep and wake are graded
+    // now, so past nights are re-marked the same way (up to an hour late still counts). The welcome-back screen
+    // then asks which habits to keep (see freshStart.ts).
     id: 'fresh-start-2026-12',
     run: () => {
       const { days, settings } = useApp.getState();
-      const today = dateKey();
-      const away = awayBreak(days, today, settings.startDate);
-      const breaks = settings.breaks ?? [];
+      const start = freshStartDate(days, dateKey());
       updateSettings({
+        startDate: start > settings.startDate ? start : settings.startDate,
         slipFines: undefined,
         fineAmount: undefined,
         // The extras on Today go back to their defaults (mostly off). Card spending stays as you had it.
         features: settings.features?.budget != null ? { budget: settings.features.budget } : undefined,
-        ...(away && !breaks.some((b) => b.from <= away.to && (b.to ?? today) >= away.from) ? { breaks: [...breaks, away] } : {}),
       });
       for (const [date, ticks] of Object.entries(regradeSleep(days, settings))) {
         updateDay(date, (l) => {
