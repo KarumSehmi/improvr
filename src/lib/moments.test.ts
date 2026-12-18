@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BUILT_IN_BY_ID, CHECKINS, QUESTS, SECTIONS, defaultSettings } from './config';
+import { BONUS, BUILT_IN_BY_ID, CHECKINS, QUESTS, SECTIONS, defaultSettings } from './config';
 import { dateKey, startOfDay } from './dates';
 import { summarize } from './engine';
 import { markNotDone, setFrequency, toggleTodo } from './actions';
 import { runMigrations } from './migrations';
-import { badgeCount, checkinStates, chestReady, chestTier, currentCheckin, dueNow, hatTrickStreak, logicalNow, pace, questFor, reflectionPrompt, rollChest, sectionLater, sectionStatus } from './moments';
+import { badgeCount, checkinStates, chestReady, chestTier, currentCheckin, dueNow, hatTrickStreak, logicalNow, questFor, reflectionPrompt, rollChest, sectionLater } from './moments';
 import { dueNudges } from './nudges';
 import { updateDay, useApp } from './store';
 import type { AppData, DayLog, Settings, Todo } from './types';
@@ -143,7 +143,8 @@ describe('how often (finasteride every 3 days)', () => {
     const d = data({ '2026-09-21': { finMl: 1 }, '2026-09-23': { finMl: 1 }, '2026-09-26': { finMl: 1 } }, every3);
     const s = summarize(d, '2026-09-27');
     expect(s.evalByDate['2026-09-22'].items.find((i) => i.habit.id === 'fin')).toMatchObject({ visible: true, required: true, done: false }); // still daily then
-    expect(s.habitStreaks.fin.current).toBe(2); // 23rd and 26th; the days in between weren't due
+    // 21st, 23rd and 26th: the days in between weren't due (and missing the 22nd once is forgiven).
+    expect(s.habitStreaks.fin.current).toBe(3);
   });
 
   it('you can change it from today without touching the past', () => {
@@ -184,7 +185,7 @@ describe('moments of the day', () => {
     };
     const e = summarize(data({ '2026-09-25': log }), '2026-09-25').evalByDate['2026-09-25'];
     expect(e.checkins).toBe(3);
-    expect(e.points - base).toBe(3 * 5 + 15 + 15 + 40);
+    expect(e.points - base).toBe(3 * 5 + 15 + 15 + 40 + BONUS.logged);
   });
 
   it('only sections whose time has come are "due now" (and on the app badge)', () => {
@@ -198,21 +199,6 @@ describe('moments of the day', () => {
     expect(badgeCount(e, 9, todos, '2026-09-25')).toBe(dueNow(e, 9).length + 1);
     const locked = summarize(data({ '2026-09-25': { closedAt: 1 } }), '2026-09-25').evalByDate['2026-09-25'];
     expect(badgeCount(locked, 21, {}, '2026-09-25')).toBe(0);
-  });
-
-  it('races what you had done by this time yesterday', () => {
-    const y = '2026-09-24';
-    const t = '2026-09-25';
-    const d = data({
-      [y]: { done: { weigh: true, pills: true, faceAm: true, macro: true }, doneAt: { weigh: at(y, 8).getTime(), pills: at(y, 8, 5).getTime(), faceAm: at(y, 9).getTime(), macro: at(y, 20).getTime() } },
-      [t]: { done: { weigh: true, pills: true } },
-    });
-    const s = summarize(d, t);
-    expect(pace(s.evalByDate[t], s.evalByDate[y], at(t, 10).getTime())).toEqual({ you: 2, them: 3, final: 4 });
-    expect(pace(s.evalByDate[t], s.evalByDate[y], at(t, 21).getTime())).toMatchObject({ them: 4 });
-    // No tick times yesterday → nothing to race
-    const s2 = summarize(data({ [y]: { done: { weigh: true } } }), t);
-    expect(pace(s2.evalByDate[t], s2.evalByDate[y], at(t, 10).getTime())).toBeNull();
   });
 
   it('counts hat-trick days in a row (today once it is done)', () => {
@@ -260,17 +246,8 @@ describe('ticking remembers when', () => {
   });
 });
 
-describe('sections close once everything is answered, done or not', () => {
+describe('answering "no"', () => {
   const t = '2026-09-25';
-  const morning = { done: { weigh: true, wake: true, pills: true, teethAm: true, faceAm: true } };
-
-  it('a missed bedtime closes Morning instead of leaving it open all day', () => {
-    const s = summarize(data({ [t]: { ...morning, done: { ...morning.done, sleep: false } } }), t);
-    expect(sectionStatus(s.evalByDate[t], 'morning')).toMatchObject({ total: 6, done: 5, missed: 1, open: [], complete: false, closed: true });
-    const s2 = summarize(data({ [t]: morning }), t);
-    expect(sectionStatus(s2.evalByDate[t], 'morning')).toMatchObject({ missed: 0, closed: false });
-    expect(sectionStatus(s2.evalByDate[t], 'morning').open.map((i) => i.habit.id)).toEqual(['sleep']);
-  });
 
   it('"didn\'t do it" counts as a miss now (streak breaks, no XP), and doing it later still counts', () => {
     const missed = summarize(data({ [t]: { missed: { protein: true } } }), t);
@@ -289,12 +266,12 @@ describe('sections close once everything is answered, done or not', () => {
 
   it('"close it" marks the rest not done (sleep gets its own "no")', () => {
     useApp.setState({ days: {}, settings: defaultSettings(START) });
-    markNotDone(t, [BUILT_IN_BY_ID.weigh, BUILT_IN_BY_ID.sleep, BUILT_IN_BY_ID.water]);
+    markNotDone(t, [BUILT_IN_BY_ID.pills, BUILT_IN_BY_ID.sleep, BUILT_IN_BY_ID.water]);
     const day = useApp.getState().days[t];
-    expect(day.missed).toEqual({ weigh: true, water: true });
+    expect(day.missed).toEqual({ pills: true, water: true });
     expect(day.done?.sleep).toBe(false);
     const e = summarize(data(useApp.getState().days), t).evalByDate[t];
-    expect(['weigh', 'sleep', 'water'].map((id) => e.items.find((i) => i.habit.id === id)!.missed)).toEqual([true, true, true]);
+    expect(['pills', 'sleep', 'water'].map((id) => e.items.find((i) => i.habit.id === id)!.missed)).toEqual([true, true, true]);
   });
 });
 
@@ -302,7 +279,7 @@ describe('check-in notifications', () => {
   it('afternoon and evening check-ins nudge once if you have not checked in', () => {
     const s = summarize(data(), '2026-09-25');
     const ids = (hh: number, log: DayLog = {}, sent: Record<string, string> = {}) =>
-      dueNudges({ summary: summarize(data({ '2026-09-25': log }), '2026-09-25'), date: '2026-09-25', minutes: hh * 60 + 5, sent }).map((n) => n.id);
+      dueNudges({ summary: summarize(data({ '2026-09-25': log }, { features: { checkins: true } }), '2026-09-25'), date: '2026-09-25', minutes: hh * 60 + 5, sent }).map((n) => n.id);
     expect(s).toBeTruthy();
     expect(ids(15)).toContain('afternoon');
     expect(ids(15, { checkins: { pm: { at: 1, energy: 4 } } })).not.toContain('afternoon');

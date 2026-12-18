@@ -292,7 +292,7 @@ function Body({ close }: { close: () => void }) {
           </Group2>
           {!dueNow.length && !later.length && !todosOpen.length && !e.dayOff && (
             <Text size="sm" c="dimmed" ta="center" py="xs">
-              {e.closed ? '✅ Locked in. Nothing left to log.' : '🙌 Nothing left — everything is answered.'}
+              {e.closed ? '✅ Done for the day. Nothing left to log.' : '🙌 Nothing left, everything is answered.'}
             </Text>
           )}
         </>

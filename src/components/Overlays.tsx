@@ -1,6 +1,6 @@
 /**
- * Full-screen moments: the first-run welcome, level-ups & new badges, and the weekly review.
- * Only one shows at a time, in that order of priority.
+ * Full-screen moments: the first-run welcome, the welcome back (a fresh start), level-ups & new badges, and the
+ * weekly review. Only one shows at a time, in that order of priority.
  */
 import { Badge, Button, Card, Group, Modal, Progress, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { motion } from 'motion/react';
@@ -9,8 +9,9 @@ import { achievements, type Achievement } from '../lib/achievements';
 import { burst, fireworks } from '../lib/celebrate';
 import { budgetStatus, money } from '../lib/budget';
 import { QUOTE, clockLabel } from '../lib/config';
-import { addDays, fmt, weekStart } from '../lib/dates';
+import { addDays, dateKey, fmt, weekStart } from '../lib/dates';
 import { grade, weekStats, type Summary, type WeekStats } from '../lib/engine';
+import { applyPicks, pickGroups } from '../lib/freshStart';
 import { focusOutcome } from '../lib/review';
 import { useSummary, useToday, useUi } from '../lib/hooks';
 import { weekExtras } from '../lib/personal';
@@ -38,15 +39,17 @@ export default function Overlays() {
   // Weekly review: once per week, as soon as there's a finished week worth reviewing
   const ws = weekStart(today);
   const lastWeek = weekStats(summary, addDays(ws, -7));
-  const reviewDue = settings.reviewedWeek !== ws && lastWeek.days >= 3;
+  const reviewDue = settings.reviewedWeek !== ws && lastWeek.logged >= 3;
 
   const welcome = !settings.onboarded && dayCount === 0;
-  const showRewards = !welcome && (fresh.length > 0 || levelUp);
-  const showReview = !welcome && !showRewards && (reviewDue || manualReview);
+  const comeback = !welcome && !settings.freshStart && dayCount > 0;
+  const showRewards = !welcome && !comeback && (fresh.length > 0 || levelUp);
+  const showReview = !welcome && !comeback && !showRewards && (reviewDue || manualReview);
 
   return (
     <>
       <WelcomeModal opened={welcome} />
+      <FreshStartModal opened={comeback} onDone={() => updateSettings({ seenAchievements: list.filter((a) => a.unlocked).map((a) => a.id), seenLevel: summary.level.level, reviewedWeek: ws })} />
       <RewardsModal
         opened={showRewards}
         level={levelUp ? summary.level : null}
@@ -72,17 +75,8 @@ export default function Overlays() {
 function WelcomeModal({ opened }: { opened: boolean }) {
   const settings = useApp((s) => s.settings);
   const [name, setName] = useState(settings.name);
-  const [charity, setCharity] = useState('');
-  const [donateUrl, setDonateUrl] = useState('');
   const finish = () => {
-    updateSettings({
-      name: name.trim(),
-      charity: charity.trim() || settings.charity,
-      donateUrl: donateUrl.trim() || undefined,
-      onboarded: true,
-      seenLevel: 1,
-      seenAchievements: [],
-    });
+    updateSettings({ name: name.trim(), onboarded: true, freshStart: dateKey(), seenLevel: 1, seenAchievements: [] });
     burst();
   };
 
@@ -98,25 +92,82 @@ function WelcomeModal({ opened }: { opened: boolean }) {
         </div>
         <Card p="sm">
           <Stack gap={6}>
-            <Text size="sm">✅ Tick things off through the day — about 2 minutes total.</Text>
-            <Text size="sm">🔒 Lock in each day by midnight the next day.</Text>
-            <Text size="sm">💷 Miss it and you owe £{settings.fineAmount} to charity.</Text>
-            {(settings.slipFines?.vape?.amount ?? 0) > 0 && <Text size="sm">🚭 Every nicotine slip is £{settings.slipFines!.vape.amount} to charity too.</Text>}
-            <Text size="sm">🏖️ One day off per week. Streaks freeze.</Text>
+            <Text size="sm">✅ Tick off what you did. A few taps a day, whenever suits you.</Text>
+            <Text size="sm">🔥 Streaks forgive one missed day. Just try not to miss two in a row.</Text>
+            <Text size="sm">🌿 Need time out? Take a break in Settings and everything pauses.</Text>
             <Text size="sm">➕ Tap + to log anything from anywhere, and press and hold any habit to change it.</Text>
           </Stack>
         </Card>
         <TextInput label="What should I call you?" placeholder="Your name" value={name} onChange={(e) => setName(e.currentTarget.value)} />
-        <TextInput label="Charity for fines" placeholder="e.g. British Heart Foundation" value={charity} onChange={(e) => setCharity(e.currentTarget.value)} />
-        <TextInput
-          label="Donation link (optional)"
-          description="So paying a fine is one tap"
-          placeholder="https://…"
-          value={donateUrl}
-          onChange={(e) => setDonateUrl(e.currentTarget.value)}
-        />
         <Button size="lg" variant="gradient" onClick={finish}>
           Let's go
+        </Button>
+      </Stack>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+/** Back after time away: what's changed, and a handful of habits to start with (the rest switched off). */
+function FreshStartModal({ opened, onDone }: { opened: boolean; onDone: () => void }) {
+  const settings = useApp((s) => s.settings);
+  const groups = useMemo(() => pickGroups(settings), [settings]);
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const on = picked ?? new Set(groups.filter((g) => g.suggested).map((g) => g.key));
+  const toggle = (key: string) => {
+    const next = new Set(on);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setPicked(next);
+  };
+  const finish = () => {
+    updateSettings({ ...applyPicks(settings, groups, on), freshStart: dateKey() });
+    onDone();
+    burst();
+    if (on.has('vape') && !settings.jar) setTimeout(() => useUi.setState({ jarOpen: true }), 400);
+  };
+  const name = settings.name?.trim();
+
+  return (
+    <Modal opened={opened} onClose={finish} withCloseButton={false} size="lg" closeOnClickOutside={false}>
+      <Stack gap="md">
+        <div>
+          <Text fz={44}>🌱</Text>
+          <Title order={2}>Welcome back{name ? `, ${name}` : ''}</Title>
+          <Text c="dimmed" size="sm" mt={4}>
+            Good to see you. Whatever's happened since you were last here, this is a clean slate. Go at your own pace.
+          </Text>
+        </div>
+        <Card p="sm">
+          <Stack gap={6}>
+            <Text size="sm">💷 No more fines, and anything you owed is wiped.</Text>
+            <Text size="sm">🌅 Day 1 starts now: streaks, score and level count from here. Your old history's still saved.</Text>
+            <Text size="sm">✅ No locking in. Tick what you did, when you can.</Text>
+            <Text size="sm">😴 Sleep is scored on a scale now, so close still counts.</Text>
+            <Text size="sm">🫙 Nicotine-free days fill a jar towards a treat you pick.</Text>
+            <Text size="sm">🔥 Streaks forgive one missed day. Just try not to miss two in a row.</Text>
+          </Stack>
+        </Card>
+        <div>
+          <Text fw={800}>Pick a few things to focus on</Text>
+          <Text size="xs" c="dimmed">
+            Start small. Everything else is switched off, and you can turn it back on any time in Settings.
+          </Text>
+        </div>
+        <div className="picks">
+          {groups.map((g) => (
+            <button key={g.key} type="button" className="pick" data-on={on.has(g.key) || undefined} aria-pressed={on.has(g.key)} onClick={() => toggle(g.key)}>
+              <span className="pick-emoji">{g.emoji}</span>
+              <span style={{ minWidth: 0 }}>
+                <span className="pick-label">{g.label}</span>
+                {g.detail && <span className="pick-detail">{g.detail}</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+        <Button size="lg" variant="gradient" onClick={finish} disabled={on.size === 0}>
+          {on.size === 0 ? 'Pick at least one' : `Start fresh with ${on.size}`}
         </Button>
       </Stack>
     </Modal>
@@ -206,24 +257,13 @@ function Stat({ label, value, delta }: { label: string; value: string; delta?: R
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** The things you care about most: nicotine, drinking nights, sleep and the card. */
+/** The things you care about most: nicotine, sleep and the card. */
 function yourWeek(summary: Summary, stats: WeekStats, card: ReturnType<typeof budgetStatus>): string[] {
   const x = weekExtras(summary, stats.start);
   const out: string[] = [];
   if (x.nicotine) {
     const n = x.nicotine;
     out.push(`🚭 ${n.clean}/${stats.days} days nicotine-free${n.urges ? ` · 💪 ${plural(n.urges, 'craving')} beaten` : ''}${n.slips ? ` · ${plural(n.slips, 'slip')}` : ''}`);
-  }
-  if (x.drinks) {
-    const used = x.drinks.nights.length;
-    const when = x.drinks.nights.map((d) => fmt(d, 'ddd')).join(', ');
-    out.push(
-      used === 0
-        ? '🍺 A dry week'
-        : used <= x.drinks.limit
-          ? `🍺 ${used} of ${x.drinks.limit} drinking night${x.drinks.limit === 1 ? '' : 's'} used (${when}) ✓`
-          : `🍺 ${used} drinking nights (${when}) — ${used - x.drinks.limit} over`,
-    );
   }
   if (x.sleep) {
     out.push(`😴 Asleep around ${clockLabel(x.sleep.asleep)}, up around ${clockLabel(x.sleep.awake)} · ${formatDuration(x.sleep.mins)} a night`);

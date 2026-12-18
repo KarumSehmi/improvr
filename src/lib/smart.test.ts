@@ -71,17 +71,18 @@ describe('up next', () => {
   it('mornings offer one tap for the routine', () => {
     const s = suggestions(at(8), today, e, sum, d);
     const morning = s.find((x) => x.id === 'morning');
-    expect(morning?.action).toMatchObject({ kind: 'tick', habitIds: ['weigh', 'pills', 'faceAm'] });
+    expect(morning?.action).toMatchObject({ kind: 'tick', habitIds: ['pills', 'faceAm'] }); // weighing in isn't a daily job
   });
 
   it('counts down to the caffeine cutoff', () => {
     expect(suggestions(at(13, 20), today, e, sum, d).find((x) => x.id === 'caffeine')?.title).toBe('Caffeine cutoff in 40m');
   });
 
-  it('nags about bed and locking in late at night', () => {
+  it('counts down to bed and offers to wrap up late at night', () => {
     const ids = suggestions(at(23, 30), today, e, sum, d).map((x) => x.id);
     expect(ids).toContain('bed');
-    expect(ids).toContain('lock');
+    expect(ids).toContain('wrap');
+    expect(ids).not.toContain('lock');
   });
 
   it('still counts down to bed after midnight, when the day shown is last night', () => {
@@ -106,9 +107,9 @@ describe('up next', () => {
     expect(ids[0]).toBe('finish');
     expect(ids).not.toContain('risk');
     expect(ids).not.toContain('caffeine');
-    expect(ids).not.toContain('lock');
+    expect(ids).not.toContain('wrap');
     const finish = suggestions(new Date(2026, 7, 4, 19, 30), today, sum2.evalByDate[today], sum2, d)[0];
-    expect(finish).toMatchObject({ title: expect.stringMatching(/^Finish off Monday: \d+ left$/), action: { kind: 'wrap' } });
+    expect(finish).toMatchObject({ title: expect.stringMatching(/^Monday: \d+ left$/), action: { kind: 'wrap' } });
   });
 
   it('puts open to-dos in the list, louder when one has been carried over', () => {

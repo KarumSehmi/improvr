@@ -7,7 +7,7 @@ import { DatePickerInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
 import { useState, type ReactNode } from 'react';
 import { answerClean, beatUrge, deleteHabit, editHabit, logTime, resetHabit, setDone, setFrequency, setHabitOn, setMissed, setSchedule, setSkipped, setSlipFine } from '../lib/actions';
-import { FLEXIBLE_KINDS, completionRate, everyOn } from '../lib/engine';
+import { FLEXIBLE_KINDS, completionRate, everyOn, remindEvery } from '../lib/engine';
 import { FREQUENCY_OPTIONS, KIND_LABEL, SECTIONS, WEEKDAYS, allHabits, easyDays, habitLabel, scheduleLabel, type ChoreSchedule, type Habit, type SectionId } from '../lib/config';
 import { dateKey, fmt, relativeDay, weekday } from '../lib/dates';
 import { openStats, useSummary, useToday, useUi } from '../lib/hooks';
@@ -19,6 +19,7 @@ import { Sheet, Tap, Tile, WeekDots } from './ui';
 import { accent } from '../lib/style';
 
 const POINTS = [5, 10, 15, 20, 25, 30, 40];
+const REMIND_OPTIONS = [3, 5, 7, 10, 14, 30].map((n) => ({ value: String(n), label: n === 7 ? 'A week' : n === 14 ? 'Two weeks' : n === 30 ? 'A month' : `${n} days` }));
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const EVERY_OPTIONS = [1, 2, 3, 4, 5, 7, 10, 14, 21, 28];
 
@@ -238,8 +239,8 @@ function Body({ habit, date, summaryHabits }: { habit: Habit; date: string | nul
     setSaved({ label: habit.label, emoji: habit.emoji, hint: habit.hint ?? '' });
   }
   const edited = !habit.custom && (settings.habitEdits?.[habit.id] || settings.scheduleOverrides?.[habit.id] || settings.weeklyLimits?.[habit.id] != null);
-  const flexible = (FLEXIBLE_KINDS as readonly string[]).includes(habit.kind) && !habit.optional;
-  const restable = ['check', 'water', 'count', 'dose'].includes(habit.kind);
+  const flexible = (FLEXIBLE_KINDS as readonly string[]).includes(habit.kind) && !habit.optional && !habit.remindAfter;
+  const restable = ['check', 'water', 'count', 'dose'].includes(habit.kind) && !habit.remindAfter;
   const rest = new Set(habit.restDays ?? []);
   const close = () => useUi.setState({ habitSheet: null });
   const name = date ? habitLabel(habit, settings, date) : habit.label;
@@ -337,6 +338,17 @@ function Body({ habit, date, summaryHabits }: { habit: Habit; date: string | nul
       {habit.kind === 'chore' && habit.schedule && (
         <Field label="When it's due">
           <ScheduleEditor habit={habit} />
+        </Field>
+      )}
+
+      {habit.remindAfter && (
+        <Field label="Remind me after" hint="It only shows up once it's been this long since the last one, and never counts against you.">
+          <Select
+            data={REMIND_OPTIONS}
+            value={String(remindEvery(habit, settings, today))}
+            onChange={(v) => v && setFrequency(habit.id, Number(v), remindEvery(habit, settings, today))}
+            allowDeselect={false}
+          />
         </Field>
       )}
 

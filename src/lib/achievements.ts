@@ -1,6 +1,6 @@
 /** Badges you unlock along the way. Each has a progress value so locked ones show how close you are. */
 import { weekStart } from './dates';
-import { cleanBest, slipStats, totalSaved, weekStats, type Summary } from './engine';
+import { slipStats, totalSaved, weekStats, type Summary } from './engine';
 
 export interface Achievement {
   id: string;
@@ -21,7 +21,7 @@ const doneDays = (id: string) => (s: Summary) => {
 };
 
 const DEFS: Def[] = [
-  { id: 'first-day', emoji: '🌱', title: 'Day One', detail: 'Lock in your first day', target: 1, value: (s) => s.evals.filter((e) => e.onTime).length },
+  { id: 'first-day', emoji: '🌱', title: 'Day One', detail: 'Log your first day', target: 1, value: (s) => s.evals.filter((e) => e.logged && !e.paused).length },
   { id: 'log-7', emoji: '📅', title: 'One Week In', detail: 'Log 7 days in a row', target: 7, value: (s) => s.logStreak.best },
   { id: 'log-30', emoji: '🗓️', title: 'Month Strong', detail: 'Log 30 days in a row', target: 30, value: (s) => s.logStreak.best },
   { id: 'log-100', emoji: '💯', title: 'Centurion', detail: 'Log 100 days in a row', target: 100, value: (s) => s.logStreak.best },
@@ -38,7 +38,6 @@ const DEFS: Def[] = [
   { id: 'porn-7', emoji: '🧠', title: 'Clear Head', detail: '7 days porn-free', target: 7, value: best('porn') },
   { id: 'porn-30', emoji: '🔋', title: 'Rewired', detail: '30 days porn-free', target: 30, value: best('porn') },
   { id: 'porn-90', emoji: '🧘', title: 'Reboot Complete', detail: '90 days porn-free', target: 90, value: best('porn') },
-  { id: 'dry-14', emoji: '🥤', title: 'Dry Fortnight', detail: '14 days without a drink', target: 14, value: (s) => cleanBest(s, 'alcohol') },
   { id: 'urge-10', emoji: '🌊', title: 'Urge Surfer', detail: 'Beat 10 cravings', target: 10, value: (s) => slipStats(s).reduce((n, x) => n + x.urgesAll, 0) },
   { id: 'urge-50', emoji: '🗿', title: 'Iron Will', detail: 'Beat 50 cravings', target: 50, value: (s) => slipStats(s).reduce((n, x) => n + x.urgesAll, 0) },
   { id: 'saved-100', emoji: '💷', title: 'Ton Saved', detail: 'Save £100 by staying clean', target: 100, value: (s) => totalSaved(s) },

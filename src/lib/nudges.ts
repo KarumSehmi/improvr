@@ -1,18 +1,18 @@
 /**
  * Smart notifications: the server checks every few minutes and asks this file what (if anything)
  * is worth a buzz right now. Each nudge only fires when there's actually something to do,
- * and at most once per day.
+ * and at most once per day. Nothing nags about fines or deadlines, and a break means silence.
  */
 // .js endings because this file also runs on the server (server/notify.ts).
 import { caffeineCutoff, clockLabel, featureOn, habitLabel, nightMinutes, reminderTimes, sleepTargets, weekdayTargets } from './config.js';
 import { addDays, weekday, weekStart, type DateKey } from './dates.js';
 import { budgetStatus, money } from './budget.js';
-import { weekStats, type Summary } from './engine.js';
+import { currentBreak, missedYesterday, weekStats, type Summary } from './engine.js';
 import { dueNow } from './moments.js';
 import { carriedDays, openTodos } from './todos.js';
 import type { SpendEntry, Todo } from './types.js';
 
-export type NudgeId = 'morning' | 'todos' | 'caffeine' | 'afternoon' | 'evening' | 'deadline' | 'lockin' | 'lastcall' | 'bedtime' | 'fines' | 'review' | 'spending';
+export type NudgeId = 'morning' | 'todos' | 'caffeine' | 'afternoon' | 'evening' | 'lockin' | 'bedtime' | 'fines' | 'review' | 'spending';
 
 export const NUDGES: { id: NudgeId; label: string; when: string }[] = [
   { id: 'morning', label: 'Morning routine not done', when: 'morning' },
@@ -20,11 +20,9 @@ export const NUDGES: { id: NudgeId; label: string; when: string }[] = [
   { id: 'caffeine', label: 'Caffeine cutoff coming up', when: 'caffeine' },
   { id: 'afternoon', label: 'Afternoon check-in (+5 XP)', when: '15:00' },
   { id: 'evening', label: 'Evening check-in (+5 XP)', when: '19:00' },
-  { id: 'deadline', label: "Yesterday isn't logged yet", when: '20:00' },
-  { id: 'lockin', label: "Today isn't locked in (with streaks at risk)", when: 'lockIn' },
-  { id: 'lastcall', label: 'Last call before a £ fine', when: '23:30' },
+  { id: 'lockin', label: 'Nothing logged today, or a streak about to go', when: 'lockIn' },
   { id: 'bedtime', label: 'Bedtime countdown (later at weekends)', when: 'bedtime' },
-  { id: 'fines', label: 'Fines you still owe', when: 'Sun 12:00' },
+  { id: 'fines', label: 'Fines you still owe (only if you put a fine on a habit)', when: 'Sun 12:00' },
   { id: 'review', label: 'Weekly review is ready', when: 'Mon 09:00' },
   { id: 'spending', label: 'Update your card spending (weekly)', when: 'Sun 18:00' },
 ];
@@ -37,13 +35,11 @@ export interface Nudge {
   day?: DateKey;
 }
 
-/** Fine and lock-in warnings always come through; the rest share a daily allowance. */
-const ALWAYS = new Set<NudgeId>(['lastcall', 'deadline', 'lockin', 'fines']);
 /** When several are due at once and there isn't room for all, these win (in this order). */
-const IMPORTANCE: NudgeId[] = ['lastcall', 'deadline', 'lockin', 'fines', 'bedtime', 'morning', 'spending', 'todos', 'afternoon', 'evening', 'caffeine', 'review'];
+const IMPORTANCE: NudgeId[] = ['lockin', 'bedtime', 'morning', 'fines', 'spending', 'todos', 'afternoon', 'evening', 'caffeine', 'review'];
 
-/** Default most reminders in a day (not counting fine / lock-in warnings). */
-export const DEFAULT_NOTIFY_MAX = 4;
+/** Default most reminders in a day. */
+export const DEFAULT_NOTIFY_MAX = 3;
 
 /** How long after its time a nudge can still go out (covers a late server run). */
 const WINDOW_MIN = 90;
@@ -67,10 +63,10 @@ export function dueNudges(args: {
 }): Nudge[] {
   const { summary, date, minutes, sent } = args;
   const s = summary.settings;
+  // On a break: no buzzing at all.
+  if (currentBreak(s, date)) return [];
   const r = reminderTimes(s);
-  const fine = `£${s.fineAmount}`;
   const today = summary.evalByDate[date];
-  const yesterday = summary.evalByDate[addDays(date, -1)];
   const open = today ? today.items.filter((i) => i.required && !i.done && !i.missed && !i.skipped) : [];
   const out: Nudge[] = [];
 
@@ -85,9 +81,13 @@ export function dueNudges(args: {
 
   if (today && !today.dayOff) {
     const morning = open.filter((i) => i.habit.section === 'morning');
-    if (morning.length && due('morning', toMin(r.morning) + lieIn)) {
-      const checkin = today.log?.checkins?.am || !featureOn(s, 'checkins') ? 'One tap in Up next.' : 'Check in for +5 XP.';
-      out.push({ id: 'morning', title: '🌅 Morning routine', body: `Still to do: ${names(morning.map((i) => habitLabel(i.habit, s, date)))}. ${checkin}` });
+    // Not weighed in for a while: a mention, never a job.
+    const weigh = today.items.find((i) => i.habit.remindAfter && i.visible && !i.done && i.habit.section === 'morning');
+    const weighText = weigh ? (weigh.sinceLast == null ? `${weigh.habit.emoji} Weigh in when you get a chance.` : `${weigh.habit.emoji} ${weigh.sinceLast} days since you last weighed in.`) : '';
+    if ((morning.length || weigh) && due('morning', toMin(r.morning) + lieIn)) {
+      const checkin = today.log?.checkins?.am || !featureOn(s, 'checkins') ? 'A few taps.' : 'Check in for +5 XP.';
+      const todo = morning.length ? `Still to do: ${names(morning.map((i) => habitLabel(i.habit, s, date)))}. ` : '';
+      out.push({ id: 'morning', title: '🌅 Morning routine', body: `${todo}${weighText ? `${weighText} ` : ''}${morning.length ? checkin : ''}`.trim() });
     }
 
     const caffeine = open.find((i) => i.habit.id === 'caffeine');
@@ -96,10 +96,14 @@ export function dueNudges(args: {
       out.push({ id: 'caffeine', title: `☕ Caffeine cutoff at ${cutoff}`, body: `Last coffee now if you want one — nothing after ${cutoff}.` });
     }
 
-    if (!today.closed && due('lockin', r.lockIn)) {
-      const atRisk = open.filter((i) => (summary.habitStreaks[i.habit.id]?.current ?? 0) >= 3);
-      const risk = atRisk.length ? ` 🔥 ${atRisk.length} streak${atRisk.length === 1 ? '' : 's'} at risk: ${names(atRisk.map((i) => `${i.habit.label} (${summary.habitStreaks[i.habit.id].current})`), 2)}.` : '';
-      out.push({ id: 'lockin', title: '🔒 Lock in today', body: `${today.completed}/${today.required} done.${risk}` });
+    // One gentle evening nudge, only if it's worth it: nothing logged yet, or a streak that missed yesterday too.
+    if (due('lockin', r.lockIn)) {
+      const twice = open.filter((i) => missedYesterday(summary, i.habit.id, date) && (summary.habitStreaks[i.habit.id]?.current ?? 0) >= 3);
+      if (!today.logged) {
+        out.push({ id: 'lockin', title: '📝 Got a minute?', body: `Nothing logged today yet. ${open.length} quick tap${open.length === 1 ? '' : 's'} and you're done.` });
+      } else if (twice.length) {
+        out.push({ id: 'lockin', title: "🔥 Don't miss twice", body: `${names(twice.map((i) => `${i.habit.label} (${summary.habitStreaks[i.habit.id].current})`), 2)}: missed yesterday, so today keeps the streak.` });
+      }
     }
   }
 
@@ -125,15 +129,6 @@ export function dueNudges(args: {
       title: `📝 ${todos.length} to-do${todos.length === 1 ? '' : 's'} still open`,
       body: `${names(todos.map((t) => t.title))}${late ? ` (${late} carried over)` : ''}.`,
     });
-  }
-
-  if (yesterday && !yesterday.closed) {
-    if (due('deadline', '20:00')) {
-      out.push({ id: 'deadline', title: "⏳ Yesterday isn't logged", body: `You've got until midnight, then it's ${fine} to ${s.charity}.` });
-    }
-    if (due('lastcall', '23:30')) {
-      out.push({ id: 'lastcall', title: '🚨 30 minutes left', body: `Log yesterday now or it's ${fine} to ${s.charity}.` });
-    }
   }
 
   // Bedtime works on a noon-to-noon night, so 23:00 and 00:15 reminders (and 23:30 or 1am targets) behave the same.
@@ -163,13 +158,13 @@ export function dueNudges(args: {
   }
 
   const ws = weekStart(date);
-  if (s.reviewedWeek !== ws && weekStats(summary, addDays(ws, -7)).days >= 3 && due('review', '09:00', 1)) {
+  if (s.reviewedWeek !== ws && weekStats(summary, addDays(ws, -7)).logged >= 3 && due('review', '09:00', 1)) {
     out.push({ id: 'review', title: '📊 Your week in review', body: 'See how last week went and pick one thing to focus on.' });
   }
 
   // Don't overdo it: at most a few reminders a day, most important first.
   const max = s.notifyMax ?? DEFAULT_NOTIFY_MAX;
   if (!max) return out;
-  let room = Math.max(0, max - Object.entries(sent).filter(([id, d]) => d === date && !ALWAYS.has(id as NudgeId)).length);
-  return out.sort((a, b) => IMPORTANCE.indexOf(a.id) - IMPORTANCE.indexOf(b.id)).filter((n) => ALWAYS.has(n.id) || room-- > 0);
+  let room = Math.max(0, max - Object.entries(sent).filter(([id, d]) => d === date && (NUDGES as { id: string }[]).some((n) => n.id === id)).length);
+  return out.sort((a, b) => IMPORTANCE.indexOf(a.id) - IMPORTANCE.indexOf(b.id)).filter(() => room-- > 0);
 }

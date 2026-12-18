@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { addHabit, moveHabit, setHabitOn } from '../lib/actions';
 import { SECTIONS, WEEKDAYS, allHabits, scheduleLabel, type Habit, type HabitKind, type SectionId } from '../lib/config';
 import { dateKey } from '../lib/dates';
-import { everyOn } from '../lib/engine';
+import { everyOn, remindEvery } from '../lib/engine';
 import { openHabit, useUi } from '../lib/hooks';
 import { useApp } from '../lib/store';
 import type { Settings } from '../lib/types';
@@ -18,6 +18,7 @@ function describe(h: Habit, settings: Settings): string {
   if (h.kind === 'chore' && h.schedule) bits.push(scheduleLabel(h.schedule));
   else if (h.kind === 'avoid') bits.push(h.weeklyLimit ? `stay clean · ${h.weeklyLimit} a week allowed` : 'stay clean');
   else if (h.kind === 'time') bits.push('tap the time');
+  else if (h.remindAfter) bits.push(`when it's been ${remindEvery(h, settings, dateKey())} days`);
   else {
     const every = everyOn(settings, h.id, dateKey());
     bits.push(every > 1 ? scheduleLabel({ every }) : 'daily');

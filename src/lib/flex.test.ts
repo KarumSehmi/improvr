@@ -96,14 +96,18 @@ describe('targets and times', () => {
 
 describe('switching parts of the app off', () => {
   it('check-ins and card spending stop nudging when switched off', () => {
-    const on = summarize(data(), '2026-09-27');
+    const on = summarize(data({}, { features: { checkins: true, budget: true } }), '2026-09-27');
     const off = summarize(data({}, { features: { checkins: false, budget: false } }), '2026-09-27');
     const ids = (sum: typeof on, mins: number) => dueNudges({ summary: sum, date: '2026-09-27', minutes: mins, sent: {}, spending: {} }).map((n) => n.id);
     expect(ids(on, 15 * 60 + 5)).toContain('afternoon');
     expect(ids(off, 15 * 60 + 5)).not.toContain('afternoon');
     expect(ids(on, 18 * 60 + 5)).toContain('spending');
     expect(ids(off, 18 * 60 + 5)).not.toContain('spending');
-    expect(featureOn(off.settings, 'quest')).toBe(true);
+    // The extras start switched off; the craving SOS and reward jar start on.
+    expect(featureOn(data().settings, 'quest')).toBe(false);
+    expect(featureOn(data().settings, 'checkins')).toBe(false);
+    expect(featureOn(data().settings, 'sos')).toBe(true);
+    expect(featureOn(data().settings, 'jar')).toBe(true);
   });
 });
 

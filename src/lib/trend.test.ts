@@ -56,7 +56,7 @@ describe('personal bests', () => {
     const days: Record<string, DayLog> = {};
     const full = { done: { pills: true, faceAm: true, macro: true, protein: true, facePm: true, weigh: true, sleep: true, wake: true }, water: 3, finMl: 1, avoid: { vape: 'clean', porn: 'clean', alcohol: 'clean', caffeine: 'clean' } } as DayLog;
     for (let i = 0; i < 14; i++) days[addDays(START, i)] = locked(addDays(START, i), i % 7 === 3 ? { done: { pills: true } } : structuredClone(full));
-    days[addDays(START, 14)] = structuredClone(full); // today: not locked in yet, so it doesn't count
+    days[addDays(START, 14)] = structuredClone(full); // today: still going, so it isn't a best day yet
     const s = summarize(data(days), addDays(START, 14));
     const b = personalBests(s);
     const bestPct = Math.max(...s.evals.slice(0, 14).map((e) => e.pct ?? 0));
@@ -65,7 +65,7 @@ describe('personal bests', () => {
     expect(b.bestDay?.date).toBe(s.evals.slice(0, 14).filter((e) => e.pct === bestPct).at(-1)?.date);
     expect(b.bestWeek?.start).toBeDefined();
     expect(b.bestWeek?.avg).toBeGreaterThan(50);
-    expect(b.longestLog).toBe(14);
+    expect(b.longestLog).toBe(15); // ...but logging anything today counts towards days logged
     expect(b.mostXp?.xp).toBe(Math.max(...s.evals.slice(0, 14).map((e) => e.points)));
   });
 

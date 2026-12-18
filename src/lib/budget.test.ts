@@ -54,7 +54,7 @@ describe('card spending', () => {
   });
 
   it('updating it earns XP, and a Sunday notification reminds you if you have not', () => {
-    const data = { days: {}, events: {}, birthdays: {}, payments: {}, todos: {}, settings: defaultSettings('2026-09-21') };
+    const data = { days: {}, events: {}, birthdays: {}, payments: {}, todos: {}, settings: { ...defaultSettings('2026-09-21'), features: { budget: true } } };
     const base = summarize({ ...data, spending: {} }, '2026-09-22').evalByDate['2026-09-22'].points;
     expect(summarize({ ...data, spending: entries(['2026-09-22', 100]) }, '2026-09-22').evalByDate['2026-09-22'].points - base).toBe(10);
 

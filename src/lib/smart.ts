@@ -8,7 +8,6 @@ import { addDays, fmt, weekday, weekStart, type DateKey } from './dates';
 import type { DayEval, Summary } from './engine';
 import { budgetStatus, money } from './budget';
 import { chestReady, logicalNow } from './moments';
-import { drinkNights } from './personal';
 import { NICOTINE_MILESTONES } from './recovery';
 import { carriedDays, openTodos } from './todos';
 import type { AppData, WorkoutType } from './types';
@@ -16,7 +15,6 @@ import type { AppData, WorkoutType } from './types';
 export type SuggestionAction =
   | { kind: 'tick'; label: string; habitIds: string[] }
   | { kind: 'water'; label: string }
-  | { kind: 'lock'; label: string }
   | { kind: 'chest'; label: string }
   | { kind: 'workout'; label: string; workout: WorkoutType }
   | { kind: 'scroll'; label: string; target: string }
@@ -54,26 +52,28 @@ export function suggestions(now: Date, date: DateKey, e: DayEval, summary: Summa
   const item = (id: string) => e.items.find((i) => i.habit.id === id && i.visible);
   const open = e.items.filter((i) => i.required && !i.done && !i.missed && !i.skipped);
 
+  if (e.paused) {
+    return [{ id: 'dayoff', emoji: '🌿', title: "You're on a break", detail: 'Nothing is due and nothing counts. Come back whenever you are ready.', tone: 'good', priority: 100 }];
+  }
   if (e.dayOff) {
     return [{ id: 'dayoff', emoji: '🏖️', title: 'Day off — enjoy it', detail: 'Streaks are frozen. Back at it tomorrow.', tone: 'good', priority: 100 }];
   }
 
   if (featureOn(data.settings, 'chest') && chestReady(e, summary.today)) {
-    out.push({ id: 'chest', emoji: '🎁', title: `${e.perfect ? 'Golden chest' : 'Reward chest'} ready`, detail: 'Locked in on time — open it for bonus XP.', tone: 'good', priority: 105, action: { kind: 'chest', label: 'Open' } });
+    out.push({ id: 'chest', emoji: '🎁', title: `${e.perfect ? 'Golden chest' : 'Reward chest'} ready`, detail: 'You wrapped the day up — open it for bonus XP.', tone: 'good', priority: 105, action: { kind: 'chest', label: 'Open' } });
   }
 
-  // Filling in an earlier day: no "tonight" nudges — just finish it off.
+  // Filling in an earlier day: no "tonight" nudges — just whatever you remember.
   const live = date === logicalNow(now).date;
-  if (!live && !e.closed && date < summary.today) {
-    const left = open.length;
+  if (!live && date < summary.today && open.length) {
     out.push({
       id: 'finish',
-      emoji: '⏳',
-      title: left ? `Finish off ${fmt(date, 'dddd')}: ${left} left` : `Lock in ${fmt(date, 'dddd')}`,
-      detail: left ? 'Go through them one at a time, then lock it in.' : 'Everything is answered.',
-      tone: 'warn',
+      emoji: '📝',
+      title: `${fmt(date, 'dddd')}: ${open.length} left`,
+      detail: "Fill in what you remember. Anything you don't is fine.",
+      tone: 'info',
       priority: 110,
-      action: left ? { kind: 'wrap', label: 'Start' } : { kind: 'lock', label: 'Lock in' },
+      action: { kind: 'wrap', label: 'Start' },
     });
   }
 
@@ -158,33 +158,6 @@ export function suggestions(now: Date, date: DateKey, e: DayEval, summary: Summa
     }
   }
 
-  // The morning after a drinking night
-  const lastNight = summary.evals.find((x) => x.date === addDays(date, -1));
-  if (date === summary.today && h >= 5 && h < 13 && lastNight?.log?.avoid?.alcohol === 'slip') {
-    out.push({
-      id: 'after',
-      emoji: '🥤',
-      title: 'Big night? Water first',
-      detail: 'A bottle before anything else, then the morning routine. Today still counts.',
-      tone: 'info',
-      priority: 84,
-      action: water && !water.done ? { kind: 'water', label: '+1 bottle' } : undefined,
-    });
-  }
-
-  // Drinking nights: one a week is fine. On the nights you usually go out, say where you stand.
-  const drink = item('alcohol');
-  if (drink?.allowance && date === summary.today && (h >= 17 || h < 4) && !e.log?.avoid?.alcohol && drinkNights(summary).has(weekday(date))) {
-    const left = drink.allowance.limit - drink.allowance.used;
-    const bed = clockLabel(sleepTargets(data.settings, addDays(date, 1)).sleep);
-    if (left > 0) {
-      out.push({ id: 'drinks', emoji: '🍺', title: `${left} drinking night${left === 1 ? '' : 's'} left this week`, detail: `If tonight's the night: eat first, water between drinks, bed by ${bed}.`, tone: 'info', priority: 77 });
-    } else {
-      const used = week.find((x) => x.date < date && x.log?.avoid?.alcohol === 'slip');
-      out.push({ id: 'drinks', emoji: '🍺', title: `Drinking night used${used ? ` (${fmt(used.date, 'ddd')})` : ''}`, detail: "Tonight's a dry one — another would count as a slip.", tone: 'warn', priority: 80 });
-    }
-  }
-
   // Nicotine-free milestones, on the day you reach them
   const clean = summary.habits.some((x) => x.id === 'vape') ? (summary.habitStreaks.vape?.current ?? 0) : 0;
   const milestone = NICOTINE_MILESTONES.find((m) => m.days === clean);
@@ -263,13 +236,9 @@ export function suggestions(now: Date, date: DateKey, e: DayEval, summary: Summa
     out.push({ id: 'bed', emoji: '🌙', title: `Asleep by ${clockLabel(bed)} — ${dur(left)} left`, detail: 'Phone down, face routine, lights off.', tone: left < 3_600_000 ? 'warn' : 'info', priority: left < 3_600_000 ? 88 : 78 });
   }
 
-  if (live && !e.closed && (h >= 21 || h < 4)) {
-    // Things left? Go through them one at a time, then lock in.
-    out.push(
-      open.length >= 2
-        ? { id: 'lock', emoji: '🌙', title: `Wrap up: ${open.length} things left`, detail: `Two minutes, one at a time, then lock in. Or it's £${data.settings.fineAmount} to charity after tomorrow.`, tone: 'warn', priority: 72, action: { kind: 'wrap', label: 'Start' } }
-        : { id: 'lock', emoji: '🔒', title: 'Lock in before bed', detail: `Or it's £${data.settings.fineAmount} to charity after tomorrow.`, tone: 'warn', priority: 72, action: { kind: 'lock', label: 'Lock in' } },
-    );
+  if (live && !e.closed && (h >= 21 || h < 4) && open.length >= 2) {
+    // Things left? Go through them one at a time. Nothing bad happens if you don't.
+    out.push({ id: 'wrap', emoji: '🌙', title: `Wrap up: ${open.length} things left`, detail: 'A minute, one at a time.', tone: 'info', priority: 72, action: { kind: 'wrap', label: 'Start' } });
   }
 
   // Credit card: weekly update, or a warning if you're over pace

@@ -39,7 +39,7 @@ export interface DayLog {
   quest?: { swap?: number; done?: boolean };
   /** XP won from the reward chest after locking the day in on time. */
   chest?: number;
-  /** When the day was locked in. Must be before the deadline to avoid a fine. */
+  /** When you said you were done for the day (Wrap up). Optional: a day counts as logged as soon as you answer anything. */
   closedAt?: number | null;
   dayOff?: boolean;
   updatedAt?: number;
@@ -110,7 +110,8 @@ export interface Payment {
 export interface Settings {
   name: string;
   startDate: DateKey;
-  fineAmount: number;
+  /** Old versions fined £X for every day not locked in. That's gone; kept so old data still loads. */
+  fineAmount?: number;
   charity: string;
   workoutTarget: number;
   finTargetMl: number;
@@ -180,13 +181,47 @@ export interface Settings {
   notify?: Record<string, boolean>;
   /** What each stay-clean habit used to cost you per week, in £. */
   costPerWeek?: Record<string, number>;
-  /** Weekly allowance for stay-clean habits (e.g. 1 drinking night a week). */
+  /** Weekly allowance for stay-clean habits (e.g. 1 a week is fine). */
   weeklyLimits?: Record<string, number>;
   /**
-   * Stay-clean habits that cost a charity fine every time you slip (e.g. £5 a nicotine slip).
+   * Stay-clean habits that cost a charity fine every time you slip (off unless you switch it on in the habit's sheet).
    * Only slips on or after `from` are fined, so turning it on never charges for the past.
    */
   slipFines?: Record<string, SlipFineRule>;
+  /**
+   * Breaks you've taken (Settings → Take a break): nothing is due, streaks pause and nothing counts against you.
+   * `to: null` = on a break right now.
+   */
+  breaks?: Break[];
+  /** The day you made a fresh start (the welcome-back screen). Missing = not shown yet. */
+  freshStart?: DateKey;
+  /** The reward jar: every clean day on a stay-clean habit pays you towards a treat. */
+  jar?: RewardJar;
+}
+
+export interface Break {
+  from: DateKey;
+  to: DateKey | null;
+}
+
+export interface RewardJar {
+  /** The stay-clean habit that fills it (nicotine). */
+  habitId: string;
+  /** What you're saving for, and what it costs. */
+  goal: string;
+  price: number;
+  /** £ a clean day adds to start with (what it used to cost you a day). Days in a row add more, up to double. */
+  perDay: number;
+  /** Clean days from this day on count. */
+  from: DateKey;
+  /** Treats already claimed (taken out of the jar). */
+  claims?: JarClaim[];
+}
+
+export interface JarClaim {
+  goal: string;
+  amount: number;
+  at: number;
 }
 
 export interface SlipFineRule {

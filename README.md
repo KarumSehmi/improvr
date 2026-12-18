@@ -20,18 +20,18 @@ On a computer the tabs sit in a sidebar (keys **1–4** switch pages, **L** open
 
 ### Today
 
-- **The last 7 days** across the top, each with its score ring. Tap one to fill it in — a dot means it still needs locking in (orange) or missed its deadline (red). Up past midnight, Today shows yesterday until 4am if it isn't locked in.
-- **The hero**: your score with a yellow notch for yesterday-you, XP today, and how far ahead or behind yesterday you are by this time of day. Underneath, **one ring per part of the day** (Morning, Day, Room, Night, Clean, Gym) — tap one to jump to it. Then the **three check-ins** (morning, afternoon, evening: +5 XP each, +15 for all three) and your streak pills.
-- **One-line heads-ups** only when they matter: money owed, a day still to lock in, a birthday today.
-- **⚡ Up next** looks at the time and tells you the 2–3 things that matter now, with one tap to do them: the whole morning routine, the caffeine countdown, water, "need 2 more gym sessions in 3 days", overdue jobs, to-dos (louder when carried over or starred), streaks at risk, bedtime, card spending, the morning after a drinking night, Monday football, nicotine-free milestones, and at night **Wrap up**.
-- **📝 To-dos** for today (carried-over ones say how late), with a plain-English add box.
-- **Your list**: Morning / Through the day / Room / Night / Stayed clean, each tinted its own colour (ticks included). Sections fold away when everything's answered, and before their time ("later · from 8pm"). **All ✓** / **All clean** per section with Undo, **"Didn't do the rest? Close it"**, and a **Hide done** switch to keep the list short as the day goes on.
-- **Press and hold any habit** (or right-click on a computer) for its sheet: done / not done / skip this one for that day, its streak, best run, last 2 weeks, **📊 Full stats**, and every setting it has.
-- **Sleep and wake are times, not ticks**: tap the time you fell asleep or got up — **☀️ Now** when you've just got up, a dot on your usual time, *Other* for anything exact. It works out whether you hit your target (✓ or ✕, "20m early") and how long you slept; tap the time to change it, and the Apple Watch fills them in.
-- Weigh-in, pills and minoxidil, teeth (and flossing at night), face routine, finasteride every 3 days (− / + for any day's amount, one tap to make it your usual), water bottles, MacroFactor, protein, creatine. Room jobs **carry over** in orange until done, and the weekly ones get a day each so no day gets too much: Bud + Canvas Tuesday, surfaces Wednesday, bathroom Thursday, hoover Saturday, **washing Sunday** (bed sheets and the pill refill every other Sunday). Monday (football) and Friday stay free, and the bin never lands on them either. Stayed clean is answered honestly: *Clean* or *Slipped* (1 drinking night a week is allowed by default).
-- **Training**: gym sessions against your weekly target, with the 15-minute workout (Peloton) and football alongside — they earn XP but don't count towards it.
-- **🎲 Bonus quest**: one small optional challenge a day (+15 XP), swappable once.
-- **🌙 Wrap up**: mood, "how can I be better tomorrow?" (it shows up the next morning), and **Lock in** — on time earns +10 XP and a **reward chest**. Before the evening it's one compact line.
+Kept short on purpose: a few taps a day, no deadline, nothing to lose.
+
+- **The last 7 days** across the top, each with its score ring (🌿 for days on a break). Tap one to fill it in. Up past midnight, Today shows yesterday until 4am unless you've wrapped it up.
+- **Your day at a glance**: the score ring, "3 of 5 done", a kind word, XP, and only good news underneath (days logged, days nicotine-free, your focus habit).
+- **One list** of what's on today, in the order of the day. Missing something doesn't turn anything red.
+- **Sleep and wake are times, scored on a scale**: tap the time you fell asleep or got up (**☀️ Now** when you've just got up). On target is full marks, up to an hour late still counts (yellow, for part of the XP), and it only drops to nothing at two hours late. The Apple Watch fills them in.
+- **⚖️ Weight isn't a daily job**: it only shows up once it's been a week since you last weighed in (change it to 3 days, two weeks or a month), says how long it's been, and never counts against you. Type your weight if you want to track it.
+- **🫙 Reward jar**: every nicotine-free day pays towards a treat you pick, at what nicotine used to cost you a day, rising to double after a week in a row. A slip never takes anything out, it just starts the bonus again.
+- **Training**: gym sessions against your weekly target, with the 15-minute workout and football alongside.
+- **🌙 How was today?**: mood and a note to tomorrow-you, both optional, and "Done for today" if you like closing the day off.
+- **Press and hold any habit** (or right-click on a computer) for its sheet: done / not done / skip, its streak, best run, **📊 Full stats**, and every setting it has.
+- Extras you can switch on in **Settings → Today page**: Up next, three check-ins a day, a bonus quest, the reward chest and card spending.
 
 ### ➕ Log
 
@@ -43,7 +43,7 @@ A chat with Claude (Sonnet 5.5) that does the typing for you. Message it how you
 
 ### 🌙 Wrap up
 
-The quickest way to log a whole day: everything that's still open, **one big card at a time** — Done / Not done, Clean / Slipped, a tap on the time for sleep and wake (*I'm up* in the morning) — then today's to-dos (done, tomorrow or someday), your mood and note, and Lock in. About a minute. Arrow keys work on a computer.
+The quickest way to log a whole day: everything that's still open, **one big card at a time** — Done / Not done, Clean / Slipped, a tap on the time for sleep and wake (*I'm up* in the morning) — then today's to-dos (done, tomorrow or someday), and your mood and note. About a minute. Arrow keys work on a computer.
 
 ### 🗓️ Plan
 
@@ -55,34 +55,38 @@ The quickest way to log a whole day: everything that's still open, **one big car
 
 ### 📈 Progress
 
-- **Overview**: days logged in a row, nicotine-free, average score, gym weeks, perfect days, fines; **🧠 insights** from your own data ("after nights asleep before 1am you get 86% done vs 61%", "nicotine slips are 3x more likely after a late night", "you feel better on training days"…); this week vs the same point last week, and last week's review.
+- **Overview**: days logged in a row, nicotine-free, average score, gym weeks, perfect days, your reward jar; **🧠 insights** from your own data ("after nights asleep before 1am you get 86% done vs 61%", "nicotine slips are 3x more likely after a late night", "you feel better on training days"…); this week vs the same point last week, and last week's review.
 - **Habits**: the 🚭 nicotine-free timeline (what stopping is doing for you and what's next), staying-clean stats, every habit's last 7 days as dots with its 30-day rate and best run, gym sessions per week. **Tap any habit for its full stats** (press and hold for its settings).
-- **Trends**: "better than last month?" (a 7-day average against last month), personal bests, the score heatmap, sleep (average, usual bedtime, late nights and mornings — from the times you log or the Watch), notes to self.
-- **📊 Full stats** for any habit — tap it on Progress (or the nicotine-free tile), or *Full stats* in its sheet: the last 30 days, 90 days or all time; a month calendar of how each day went that you can tap into (and open that day to fix it); week by week; which days of the week; your longest runs; and **patterns** from your own days ("you slip on 40% of days after a late night, vs 8% after an early one", "after an early night you do it 94% of the time"). Stay-clean habits add **every slip with what else was going on** (late night, drinking, cravings, the fine), **when cravings hit** and the money. Sleep and wake add your usual time and how steady it is, a night-by-night chart against your targets, and hours asleep.
-- **Money**: 💳 card spending against your **£800 limit** (pace marker, what you can spend a day, how much to cut), 💰 money kept by staying clean, and 💷 charity fines (late days and nicotine slips) with one-tap donating.
-- **Badges**: 36 to unlock, nearest first.
+- **Trends**: "better than last month?" (a 7-day average against last month), personal bests, the score heatmap, **⚖️ your weight over time**, sleep (average, usual bedtime, late nights and mornings — from the times you log or the Watch), notes to self.
+- **📊 Full stats** for any habit — tap it on Progress (or the nicotine-free tile), or *Full stats* in its sheet: the last 30 days, 90 days or all time; a month calendar of how each day went that you can tap into (and open that day to fix it); week by week; which days of the week; your longest runs; and **patterns** from your own days ("you slip on 40% of days after a late night, vs 8% after an early one", "after an early night you do it 94% of the time"). Stay-clean habits add **every slip with what else was going on** (late night, cravings, your note), **when cravings hit** and the money. Sleep and wake add your usual time and how steady it is, a night-by-night chart against your targets, and hours asleep.
+- **Money**: 🫙 the reward jar, 💳 card spending against your **£800 limit** if it's switched on, and 💰 money kept by staying clean.
+- **Badges**: 35 to unlock, nearest first.
 
 ### ⚙️ Settings
 
 - **Habits**: every habit by part of the day — switch any off, **Reorder**, or tap one to change **anything**: name, emoji, part of the day, XP, how often (every day, every 3 days, weekly…), job schedules (every N days, or a weekday every 1–4 weeks), **days off from it**, bonus or key, targets, finasteride amount and strength, stay-clean allowance, what it cost you, why you're quitting and a **charity fine for every slip**. Built-in habits can be reset. **Add your own**: a tick, a **count** (e.g. read 10 pages), a stay-clean habit or a job.
 - **Targets & times**: weekday and weekend bed and wake times, the caffeine cutoff, water bottles, gym sessions a week (0 hides Training), **easy days** (Monday and Friday to start: room jobs that repeat every few days, like the bin, wait for the next normal day) and when each part of Today comes due. Labels, Up next, insights, notifications and the Apple Watch all follow them.
-- **Today page**: switch off check-ins, the bonus quest, the reward chest, racing yesterday, the craving SOS or card spending if you don't want them.
-- Charity fines, the rules, card spending, 🔔 notifications, ⌚ Apple Watch sleep, ☁️ sync & backup, your name and start date, theme (dark, light, auto) and sounds.
+- **Today page**: the craving SOS and reward jar are on; switch on Up next, check-ins, the bonus quest, the reward chest or card spending if you want more.
+- **🌿 Take a break**: ill, away, or life's just a lot? Everything pauses (streaks, scores, jobs, reminders) until you say you're back.
+- The reward jar, charity fines (off unless you put one on a habit), how it works, card spending, 🔔 notifications, ⌚ Apple Watch sleep, ☁️ sync & backup, your name and start date, theme (dark, light, auto) and sounds.
 
 ### Also
 
-- **🆘 Craving SOS** (top of Today): a 10-minute timer with a breathing guide, one thing to do instead, your own reason for quitting, your streak and money saved, and what giving in would cost (£5 to charity). "It passed" logs the win (+5 XP).
-- **📊 Weekly review** every Monday: a grade, vs the week before, what you smashed and what needs work, your nicotine/drinking/sleep/card week, and **one focus habit** for the week (pinned on Today, followed up next week).
-- **🔔 Smart notifications** only when something needs doing — at most 4 a day (fine and lock-in warnings always come through), they replace each other and opening the app clears them. Each can be switched off.
+- **🆘 Craving SOS** (top of Today): a 10-minute timer with a breathing guide, one thing to do instead, your own reason for quitting, your streak and money saved. "It passed" logs the win (+5 XP).
+- **🌱 Welcome back**: a fresh start from Day 1 (18 Dec 2026): streaks, score and level count from there, with your old history kept. You pick a handful of habits to start again with. Everything else is switched off, one tap to turn back on.
+- **📊 Weekly review** on Mondays after a week you logged: a grade, vs the week before, what went well and what needs work, your nicotine/sleep/card week, and **one focus habit** for the week.
+- **🔔 Smart notifications** only when something needs doing — at most 3 a day, and none on a break. They replace each other and opening the app clears them. Each can be switched off.
 - **Dopamine**: animated ticks, iPhone haptics, little sounds, "+XP" pop-ups, confetti, level-ups, streak milestones and the reward chest.
 
-## The rules (lenient but strict)
+## How it works (kind, not punishing)
 
-1. **Log every day.** Hit *Lock in* by **midnight at the end of the next day** (a 24h grace period). If you miss it, you owe **£5 to charity** for that day. The app tells you what you owe, and you mark it paid once you've donated. That's the only punishment.
-2. **One day off per week** (Mon–Sun). Streaks freeze, nothing counts against you, and it counts as logged.
-3. **Tick everything and the day locks itself**, plus you get a perfect-day bonus. Locking in on time opens a reward chest.
-4. **Every nicotine slip is £5 to charity** (counted from the day this rule reached the app — slips before it stay free). Saying *Slipped* on 🚭 No nicotine — on Today, in Wrap up or from the Craving SOS — adds it to what you owe, and it counts on a day off too. You can change the amount, or give any other stay-clean habit its own fine, in the habit's sheet. Other slips just reset that streak.
-5. Chores carry over until done.
+1. **Tick what you did, whenever suits you.** There's no locking in and no deadline, and no fines for a day you didn't log. Any answer counts as a day logged.
+2. **Streaks forgive one miss.** Miss a day and the streak holds; only two misses in a row end it ("never miss twice"). A nicotine slip does start that count again, so *days nicotine-free* means just that.
+3. **One day off per week** (Mon–Sun), and **take a break** in Settings whenever you need longer. Nothing counts against you on either.
+4. **Sleep and wake are scored on a scale**, not pass or fail: up to an hour late still counts.
+5. **Staying off nicotine pays**: every clean day goes in the reward jar. A slip never takes money out.
+6. Jobs carry over until done (or skip one). Weight only comes up once it's been a while.
+7. **Charity fines are off.** If you ever want the extra push, you can put one on a stay-clean habit's slips in its sheet.
 
 ---
 
@@ -168,7 +172,7 @@ Uses Claude Sonnet 5.5 through your own Anthropic account. Your API key only eve
 
 ## Changing things
 
-Almost everything can be changed inside the app: **Settings → Habits** (edit any habit, reorder, switch off, add your own), **Settings → Targets & times** (bed and wake times, caffeine cutoff, water, gym target, when each part of the day starts), **Settings → Today page** (switch features off) and the rest of Settings (fines, card limit, notifications). The built-in habits and their starting values live in **[`src/lib/config.ts`](src/lib/config.ts)**.
+Almost everything can be changed inside the app: **Settings → Habits** (edit any habit, reorder, switch off, add your own), **Settings → Targets & times** (bed and wake times, caffeine cutoff, water, gym target, when each part of the day starts), **Settings → Today page** (switch features off) and the rest of Settings (the reward jar, card limit, notifications). The built-in habits and their starting values live in **[`src/lib/config.ts`](src/lib/config.ts)**.
 
 ## Running locally
 
@@ -178,7 +182,7 @@ Needs Node **20.19+** or **22.12+** (`node -v` to check). Run `npm install` once
 npm install
 npm run dev        # http://localhost:5173
 npm run dev:local  # same, but local mode (no sign-in) — try things without touching your real data
-npm test           # logic tests (streaks, fines, day off, insights, habit stats, badges, notifications, sleep, quick add, assistant)
+npm test           # logic tests (streaks, breaks, day off, sleep scoring, reward jar, insights, habit stats, badges, notifications, quick add, assistant)
 npm run build
 ```
 

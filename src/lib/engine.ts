@@ -2,9 +2,48 @@
  * Pure logic: what's due, scores, streaks, fines, XP. No React, no storage — easy to test.
  */
 // .js endings because this file also runs on the server (server/notify.ts).
-import { BONUS, LEVEL_TITLES, WATER_TARGET, WORKOUTS, easyDays, habitsFor, type Habit } from './config.js';
-import { addDays, diffDays, fromNum, logDeadline, maxKey, toNum, weekday, weekStart, type DateKey } from './dates.js';
+import { BONUS, LEVEL_TITLES, WATER_TARGET, WORKOUTS, easyDays, habitsFor, sleepTargets, timeCounts, timeCredit, type Habit } from './config.js';
+import { addDays, diffDays, fromNum, maxKey, toNum, weekday, weekStart, type DateKey } from './dates.js';
 import type { AppData, DayLog, Settings } from './types.js';
+
+// ---------------------------------------------------------------------------
+// Breaks: life happens. Nothing is due, streaks pause, nothing counts against you.
+// ---------------------------------------------------------------------------
+
+/** Is this day inside a break you took (Settings → Take a break, or the weeks before a fresh start)? */
+export function onBreak(settings: Pick<Settings, 'breaks'>, date: DateKey): boolean {
+  return (settings.breaks ?? []).some((b) => date >= b.from && (b.to == null || date <= b.to));
+}
+
+/** The break you're on right now, if any. */
+export function currentBreak(settings: Pick<Settings, 'breaks'>, today: DateKey) {
+  return (settings.breaks ?? []).find((b) => today >= b.from && (b.to == null || today <= b.to)) ?? null;
+}
+
+/** Did you log anything at all on this day? That's all "logged" means: there's no locking in. */
+export function hasAnswers(log: DayLog | undefined): boolean {
+  if (!log) return false;
+  const some = (o: Record<string, unknown> | undefined, ok: (v: unknown) => boolean) => !!o && Object.values(o).some(ok);
+  return !!(
+    log.closedAt ||
+    log.dayOff ||
+    log.mood ||
+    log.note?.trim() ||
+    (log.water ?? 0) > 0 ||
+    (log.finMl ?? 0) > 0 ||
+    (log.weight ?? 0) > 0 ||
+    log.workouts?.length ||
+    log.quest?.done ||
+    some(log.done, (v) => v === true) ||
+    some(log.times, Boolean) ||
+    some(log.avoid, Boolean) ||
+    some(log.missed, Boolean) ||
+    some(log.skipped, Boolean) ||
+    some(log.counts, (v) => (v as number) > 0) ||
+    some(log.urges, (v) => (v as number) > 0) ||
+    some(log.checkins, Boolean)
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Chores: carry over every day until done
@@ -15,6 +54,8 @@ export interface ChoreDay {
   overdueDays: number;
   done: boolean;
   skipped: boolean;
+  /** Reminders (weigh-ins): days since you last did it, null if never. */
+  since?: number | null;
 }
 
 export interface ChoreTrack {
@@ -40,7 +81,8 @@ export function trackChore(h: Habit, data: AppData, until: DateKey): ChoreTrack 
   if (!s) throw new Error(`${h.id} has no schedule`);
   const start = maxKey(settings.startDate, h.since ?? settings.startDate);
 
-  let nextDue: DateKey;
+  /** When it first comes round if you start (or come back from a break) on this day. */
+  let first: (from: DateKey) => DateKey;
   let advance: (doneOn: DateKey, due: DateKey) => DateKey;
   if ('every' in s) {
     // Room jobs every few days skip your easy days (football Monday, chilled Friday) and land on the next normal day.
@@ -49,20 +91,32 @@ export function trackChore(h: Habit, data: AppData, until: DateKey): ChoreTrack 
       for (let i = 0; i < 7; i++) if (!easy.has(weekday(addDays(d, i)))) return addDays(d, i);
       return d;
     };
-    nextDue = land(addDays(start, s.offset ?? 0));
+    first = (from) => land(addDays(from, s.offset ?? 0));
     advance = (doneOn) => land(addDays(doneOn, s.every));
   } else {
     const period = 7 * (s.everyWeeks ?? 1);
     const anchor = weeklyAnchor(h, settings, s.weekday, start);
-    nextDue = occurrenceOnOrAfter(anchor, period, start);
+    first = (from) => occurrenceOnOrAfter(anchor, period, from);
     // Doing it early covers the upcoming one; doing it late covers everything missed.
     advance = (doneOn, due) => occurrenceOnOrAfter(anchor, period, addDays(maxKey(doneOn, due), 1));
   }
+  let nextDue = first(start);
 
   const byDate: Record<DateKey, ChoreDay> = {};
+  let away = false;
   for (let n = toNum(start), end = toNum(until); n <= end; n++) {
     const d = fromNum(n);
     const log = days[d];
+    if (onBreak(settings, d)) {
+      // Nothing piles up while you're away: it starts again from the day you're back.
+      const done = log?.done?.[h.id] === true;
+      byDate[d] = { due: false, overdueDays: 0, done, skipped: false };
+      if (done) nextDue = advance(d, nextDue);
+      away = true;
+      continue;
+    }
+    if (away && nextDue < d) nextDue = first(d);
+    away = false;
     const due = nextDue <= d;
     const done = log?.done?.[h.id] === true;
     const skipped = !done && log?.skipped?.[h.id] === true;
@@ -91,10 +145,20 @@ function trackFrequency(h: Habit, data: AppData, until: DateKey): ChoreTrack {
   const start = maxKey(data.settings.startDate, h.since ?? data.settings.startDate);
   const byDate: Record<DateKey, ChoreDay> = {};
   let last: DateKey | null = null;
+  let away = false;
   for (let n = toNum(start), end = toNum(until); n <= end; n++) {
     const d = fromNum(n);
     const every = everyOn(data.settings, h.id, d);
     const done = isDone(h, data.days[d]);
+    if (onBreak(data.settings, d)) {
+      if (every > 1) byDate[d] = { due: false, overdueDays: 0, done, skipped: false };
+      if (done) last = d;
+      away = true;
+      continue;
+    }
+    // Back from a break: due today, not weeks overdue.
+    if (away && last && diffDays(d, last) > every) last = addDays(d, -every);
+    away = false;
     if (every > 1) {
       const gap = last ? diffDays(d, last) : null;
       const due = gap == null || gap >= every;
@@ -104,6 +168,29 @@ function trackFrequency(h: Habit, data: AppData, until: DateKey): ChoreTrack {
   }
   const every = everyOn(data.settings, h.id, until);
   return { byDate, nextDue: last && every > 1 ? addDays(last, every) : until };
+}
+
+/** How many days after the last one a reminder habit shows up again: your "How often", or its default. */
+export function remindEvery(h: Habit, settings: Settings, date: DateKey): number {
+  return settings.frequency?.[h.id]?.length ? everyOn(settings, h.id, date) : (h.remindAfter ?? 7);
+}
+
+/** Shows up once it's been a while since you last did it (weigh-ins). A nudge, never a miss. */
+function trackReminder(h: Habit, data: AppData, until: DateKey): ChoreTrack {
+  const start = maxKey(data.settings.startDate, h.since ?? data.settings.startDate);
+  const byDate: Record<DateKey, ChoreDay> = {};
+  // The last one before tracking started still counts.
+  let last: DateKey | null = null;
+  for (const d of Object.keys(data.days)) if (d < start && isDone(h, data.days[d]) && (!last || d > last)) last = d;
+  for (let n = toNum(start), end = toNum(until); n <= end; n++) {
+    const d = fromNum(n);
+    const done = isDone(h, data.days[d]);
+    const since = last ? diffDays(d, last) : null;
+    const due = !onBreak(data.settings, d) && (since == null || since >= remindEvery(h, data.settings, d));
+    byDate[d] = { due, overdueDays: 0, done, skipped: false, since };
+    if (done) last = d;
+  }
+  return { byDate, nextDue: last ? addDays(last, remindEvery(h, data.settings, until)) : until };
 }
 
 // ---------------------------------------------------------------------------
@@ -141,16 +228,28 @@ export interface ItemEval {
   overdueDays: number;
   /** Explicit "no": missed sleep/wake target, slipped past your allowance, or marked "didn't do it". */
   missed: boolean;
+  /** Reminders (weigh-ins): days since you last did it before this day, null if never. */
+  sinceLast?: number | null;
   /** Stay-clean habits with a weekly allowance: slips used this week so far. */
   allowance?: { used: number; limit: number; allowed: boolean };
+  /**
+   * How much it counts towards the day's score, 0–1. Usually all or nothing, but sleep and wake are graded
+   * (half an hour late is still 75%) and water counts each bottle.
+   */
+  credit: number;
 }
 
 export interface DayEval {
   date: DateKey;
   log: DayLog | undefined;
+  /** A day off, or a day inside a break: nothing's judged. */
   dayOff: boolean;
+  /** Inside a break (Settings → Take a break). */
+  paused: boolean;
+  /** You wrapped the day up (optional). */
   closed: boolean;
-  onTime: boolean;
+  /** You logged anything at all (or took the day off). There's no deadline. */
+  logged: boolean;
   items: ItemEval[];
   required: number;
   completed: number;
@@ -165,13 +264,19 @@ export interface DayEval {
   checkins: number;
 }
 
+/** The sleep or wake time logged on a day: yours, or the Apple Watch's. */
+function timeLogged(id: string, log: DayLog | undefined): string | undefined {
+  return log?.times?.[id] ?? (id === 'sleep' ? log?.sleepAuto?.asleep : id === 'wake' ? log?.sleepAuto?.awake : undefined);
+}
+
 export function evaluateDay(date: DateKey, data: AppData, tracks: Record<string, ChoreTrack>, habits = habitsFor(data.settings)): DayEval {
   const log = data.days[date];
-  const dayOff = !!log?.dayOff;
+  const paused = onBreak(data.settings, date);
+  const dayOff = !!log?.dayOff || paused;
 
   const items: ItemEval[] = habits.map((habit) => {
     if ((habit.since && date < habit.since) || habit.restDays?.includes(weekday(date))) {
-      return { habit, visible: false, required: false, done: false, skipped: false, overdueDays: 0, missed: false };
+      return { habit, visible: false, required: false, done: false, skipped: false, overdueDays: 0, missed: false, credit: 0 };
     }
     if (habit.kind === 'chore') {
       const cd = tracks[habit.id]?.byDate[date];
@@ -180,47 +285,68 @@ export function evaluateDay(date: DateKey, data: AppData, tracks: Record<string,
       const visible = !!cd && (cd.due || done || skipped);
       // Not done today still carries over to tomorrow.
       const missed = visible && !done && !skipped && log?.missed?.[habit.id] === true;
-      return { habit, visible, required: visible && !skipped, done, skipped, overdueDays: cd?.overdueDays ?? 0, missed };
+      return { habit, visible, required: visible && !skipped, done, skipped, overdueDays: cd?.overdueDays ?? 0, missed, credit: done ? 1 : 0 };
     }
     const done = isDone(habit, log);
+    // Weigh-ins: only there once it's been a while, and never counted against you.
+    if (habit.remindAfter) {
+      const rd = tracks[habit.id]?.byDate[date];
+      return { habit, visible: done || !!rd?.due, required: false, done, skipped: false, overdueDays: 0, missed: false, credit: done ? 1 : 0, sinceLast: rd?.since ?? null };
+    }
     // A bonus: always there to tick, never counted against you.
-    if (habit.optional) return { habit, visible: true, required: false, done, skipped: false, overdueDays: 0, missed: false };
+    if (habit.optional) return { habit, visible: true, required: false, done, skipped: false, overdueDays: 0, missed: false, credit: done ? 1 : 0 };
     // Set to every few days: only shows when it's due (or done).
     const fd = tracks[habit.id]?.byDate[date];
     if (fd) {
       const visible = done || fd.due;
       const missed = visible && !done && log?.missed?.[habit.id] === true;
-      return { habit, visible, required: visible, done, skipped: false, overdueDays: done ? 0 : fd.overdueDays, missed };
+      return { habit, visible, required: visible, done, skipped: false, overdueDays: done ? 0 : fd.overdueDays, missed, credit: done ? 1 : 0 };
     }
     if (habit.kind === 'avoid') {
       const slipped = log?.avoid?.[habit.id] === 'slip';
       if (habit.weeklyLimit != null) {
-        // e.g. one drinking night a week is fine; the second one counts as a slip.
+        // e.g. one a week is fine; the second one counts as a slip.
         const used = slipsThisWeek(data, habit.id, date);
         const allowed = slipped && used <= habit.weeklyLimit;
-        return { habit, visible: true, required: true, done: done || allowed, skipped: false, overdueDays: 0, missed: slipped && !allowed, allowance: { used, limit: habit.weeklyLimit, allowed } };
+        const ok = done || allowed;
+        return { habit, visible: true, required: true, done: ok, skipped: false, overdueDays: 0, missed: slipped && !allowed, allowance: { used, limit: habit.weeklyLimit, allowed }, credit: ok ? 1 : 0 };
       }
-      return { habit, visible: true, required: true, done, skipped: false, overdueDays: 0, missed: slipped };
+      return { habit, visible: true, required: true, done, skipped: false, overdueDays: 0, missed: slipped, credit: done ? 1 : 0 };
     }
-    // Only an honest "no" is a miss (late night / late up, or "didn't do it"). Unticking something isn't.
-    const missed = !done && ((habit.kind === 'time' && log?.done?.[habit.id] === false) || log?.missed?.[habit.id] === true);
-    return { habit, visible: true, required: true, done, skipped: false, overdueDays: 0, missed };
+    if (habit.kind === 'time') {
+      // Graded, not pass or fail: on target is full marks, and every minute earlier counts. Up to an hour late is "done".
+      // A logged time decides it; a plain yes or no without one is taken as it is.
+      const time = timeLogged(habit.id, log);
+      const targets = sleepTargets(data.settings, date);
+      const hit = time ? timeCounts(habit.id, time, targets) : done;
+      const credit = time ? timeCredit(habit.id, time, targets) : hit ? 1 : 0;
+      const missed = !hit && (log?.done?.[habit.id] === false || log?.missed?.[habit.id] === true || !!time);
+      return { habit, visible: true, required: true, done: hit, skipped: false, overdueDays: 0, missed, credit };
+    }
+    // Only an honest "no" is a miss ("didn't do it"). Unticking something isn't.
+    const missed = !done && log?.missed?.[habit.id] === true;
+    // Water and counts get credit for each one on the way.
+    const amount = habit.kind === 'water' ? (log?.water ?? 0) : habit.kind === 'count' ? (log?.counts?.[habit.id] ?? 0) : null;
+    const target = Math.max(1, habit.target ?? (habit.kind === 'water' ? WATER_TARGET : 1));
+    const credit = done ? 1 : amount != null ? Math.min(1, amount / target) : 0;
+    return { habit, visible: true, required: true, done, skipped: false, overdueDays: 0, missed, credit };
   });
 
   const req = items.filter((i) => i.required);
   const required = dayOff ? 0 : req.length;
   const completed = dayOff ? 0 : req.filter((i) => i.done).length;
-  const pct = dayOff ? null : required === 0 ? 100 : Math.round((completed / required) * 100);
+  const credit = req.reduce((sum, i) => sum + i.credit, 0);
+  const pct = dayOff ? null : required === 0 ? 100 : Math.round((credit / required) * 100);
   const closed = !!log?.closedAt;
-  const onTime = closed && (log!.closedAt as number) < logDeadline(date);
+  const logged = dayOff || hasAnswers(log);
   const perfect = !dayOff && required > 0 && completed === required;
 
   const workouts = new Set(log?.workouts ?? []);
-  // A slip inside your allowance keeps the streak alive but doesn't earn XP.
-  let points = items.reduce((sum, i) => sum + (i.done && !i.allowance?.allowed ? i.habit.points : 0), 0);
+  // A slip inside your allowance keeps the streak alive but doesn't earn XP. Sleep and wake earn their share.
+  let points = items.reduce((sum, i) => sum + (i.allowance?.allowed ? 0 : i.habit.kind === 'time' ? Math.round(i.habit.points * i.credit) : i.done ? i.habit.points : 0), 0);
   for (const n of Object.values(log?.urges ?? {})) points += BONUS.urge * Math.min(n, BONUS.urgeCap);
   points += WORKOUTS.reduce((sum, w) => sum + (workouts.has(w.id) ? w.points : 0), 0);
-  if (onTime) points += BONUS.loggedOnTime;
+  if (logged && !paused) points += BONUS.logged;
   if (perfect) points += BONUS.perfectDay;
   const checkins = Object.keys(log?.checkins ?? {}).length;
   points += checkins * BONUS.checkin + (checkins >= 3 ? BONUS.allCheckins : 0);
@@ -228,7 +354,7 @@ export function evaluateDay(date: DateKey, data: AppData, tracks: Record<string,
   if (data.spending?.[date]) points += BONUS.budget;
   points += log?.chest ?? 0;
 
-  return { date, log, dayOff, closed, onTime, items, required, completed, pct, points, perfect, workoutCount: workouts.size, gym: workouts.has('gym'), checkins };
+  return { date, log, dayOff, paused, closed, logged, items, required, completed, pct, points, perfect, workoutCount: workouts.size, gym: workouts.has('gym'), checkins };
 }
 
 /** Slip days for a habit from Monday up to and including `date`. */
@@ -257,21 +383,28 @@ export type Outcome = 'success' | 'fail' | 'neutral';
 export interface Streak {
   current: number;
   best: number;
+  /** Forgiving streaks: the last day that counted was a miss. One more and it's gone (never miss twice). */
+  missedLast?: boolean;
 }
 
-export function runStreak(outcomes: Outcome[]): Streak {
+/**
+ * Days in a row, skipping neutral days. With `forgive`, one miss doesn't end it: only two in a row do
+ * ("never miss twice"). The missed day just doesn't add to it. A `hard` miss (a slip) always ends it.
+ */
+export function runStreak(outcomes: Outcome[], forgive = false, hard?: boolean[]): Streak {
   let best = 0;
   let run = 0;
-  for (const o of outcomes) {
-    if (o === 'success') best = Math.max(best, ++run);
-    else if (o === 'fail') run = 0;
-  }
-  let current = 0;
-  for (let i = outcomes.length - 1; i >= 0; i--) {
-    if (outcomes[i] === 'success') current++;
-    else if (outcomes[i] === 'fail') break;
-  }
-  return { current, best };
+  let missed = false;
+  outcomes.forEach((o, i) => {
+    if (o === 'success') {
+      best = Math.max(best, ++run);
+      missed = false;
+    } else if (o === 'fail') {
+      if (!forgive || missed || run === 0 || hard?.[i]) run = 0;
+      missed = true;
+    }
+  });
+  return forgive ? { current: run, best, missedLast: missed && run > 0 } : { current: run, best };
 }
 
 /**
@@ -282,6 +415,16 @@ export function isOpen(date: DateKey, today: DateKey): boolean {
   return diffDays(today, date) < 2;
 }
 
+/**
+ * Due the day before `date` and not done: miss it on `date` too and the streak ends ("never miss twice").
+ * Only for a streak worth keeping.
+ */
+export function missedYesterday(summary: Summary, habitId: string, date: DateKey): boolean {
+  const y = summary.evalByDate[addDays(date, -1)];
+  const item = y?.items.find((i) => i.habit.id === habitId);
+  return !!item && item.required && !item.done && !item.skipped && !y.dayOff && (summary.habitStreaks[habitId]?.current ?? 0) > 0;
+}
+
 export function habitOutcome(item: ItemEval, e: DayEval, open: boolean): Outcome {
   if (item.done) return 'success';
   if (item.missed) return 'fail';
@@ -290,7 +433,8 @@ export function habitOutcome(item: ItemEval, e: DayEval, open: boolean): Outcome
 }
 
 export function logOutcome(e: DayEval, open: boolean): Outcome {
-  if (e.onTime) return 'success';
+  if (e.paused) return 'neutral';
+  if (e.logged) return 'success';
   return open ? 'neutral' : 'fail';
 }
 
@@ -347,15 +491,12 @@ export interface Summary {
   weeks: WeekTraining[];
   totalXp: number;
   level: LevelInfo;
-  /** Days that missed the logging deadline → each costs the fine amount. */
-  lateDays: DateKey[];
-  /** Slips on stay-clean habits that carry a fine (Settings → Habits → the habit), oldest first. */
+  /** Slips on stay-clean habits you've put a fine on (off unless you switch it on), oldest first. */
   slipFines: SlipFine[];
-  /** Late days and fined slips together. */
   fineTotal: number;
   paid: number;
   owed: number;
-  /** Days still inside the logging window that aren't locked in yet. */
+  /** Recent days (today and yesterday) with nothing logged yet. */
   openUnlogged: DateKey[];
 }
 
@@ -366,6 +507,7 @@ export function summarize(data: AppData, today: DateKey): Summary {
   const tracks: Record<string, ChoreTrack> = {};
   for (const h of habits) {
     if (h.kind === 'chore') tracks[h.id] = trackChore(h, data, until);
+    else if (h.remindAfter) tracks[h.id] = trackReminder(h, data, until);
     else if (data.settings.frequency?.[h.id]?.length && (FLEXIBLE_KINDS as readonly string[]).includes(h.kind)) tracks[h.id] = trackFrequency(h, data, until);
   }
 
@@ -376,18 +518,25 @@ export function summarize(data: AppData, today: DateKey): Summary {
   const evalByDate = Object.fromEntries(evals.map((e) => [e.date, e]));
   const openFlags = evals.map((e) => isOpen(e.date, today));
 
+  // Streaks forgive one miss: only two in a row break them. A slip on a stay-clean habit isn't a miss, though:
+  // it starts the count again, so "days nicotine-free" means just that.
   const habitStreaks: Record<string, Streak> = {};
   habits.forEach((h, idx) => {
     habitStreaks[h.id] = runStreak(
       evals.map((e, i) => {
         const item = e.items[idx];
-        // A bonus streak is still days in a row: a finished day without it ends the run (but not your score).
+        // A bonus streak is still days in a row: a finished day without it counts as a miss (but not against your score).
         if (h.optional && item.visible && !item.done && !openFlags[i] && !e.dayOff) return 'fail';
         return habitOutcome(item, e, openFlags[i]);
       }),
+      true,
+      h.kind === 'avoid' ? evals.map((e) => e.items[idx].missed && e.log?.avoid?.[h.id] === 'slip') : undefined,
     );
   });
-  const logStreak = runStreak(evals.map((e, i) => logOutcome(e, openFlags[i])));
+  const logStreak = runStreak(
+    evals.map((e, i) => logOutcome(e, openFlags[i])),
+    true,
+  );
 
   // Training: X gym sessions per Mon–Sun week. The 15 min workout and football are extra.
   const target = data.settings.workoutTarget;
@@ -399,21 +548,24 @@ export function summarize(data: AppData, today: DateKey): Summary {
       byWeek.set(w, (byWeek.get(w) ?? 0) + (e.gym ? 1 : 0));
     }
     const current = weekStart(today);
+    const pausedWeeks = new Set(evals.filter((e) => e.paused).map((e) => weekStart(e.date)));
     for (const [w, sessions] of byWeek) {
       let outcome: Outcome = sessions >= target ? 'success' : 'fail';
-      // The current week isn't over, and a first week that started mid-week isn't fair to judge.
-      if (outcome === 'fail' && (w === current || w < start)) outcome = 'neutral';
+      // The current week isn't over, a first week that started mid-week isn't fair to judge, and nor is a week with a break in it.
+      if (outcome === 'fail' && (w === current || w < start || pausedWeeks.has(w))) outcome = 'neutral';
       weeks.push({ start: w, sessions, outcome });
     }
   }
-  const trainingStreak = runStreak(weeks.map((w) => w.outcome));
+  const trainingStreak = runStreak(
+    weeks.map((w) => w.outcome),
+    true,
+  );
 
   const totalXp = evals.reduce((s, e) => s + e.points, 0);
-  const lateDays = evals.filter((e, i) => !openFlags[i] && !e.onTime).map((e) => e.date);
   const slipFines = evals.flatMap((e) => finedSlips(e, data.settings));
-  const fineTotal = lateDays.length * data.settings.fineAmount + slipFines.reduce((sum, f) => sum + f.amount, 0);
+  const fineTotal = slipFines.reduce((sum, f) => sum + f.amount, 0);
   const paid = Object.values(data.payments).reduce((s, p) => s + p.amount, 0);
-  const openUnlogged = evals.filter((e, i) => openFlags[i] && !e.closed).map((e) => e.date);
+  const openUnlogged = evals.filter((e, i) => openFlags[i] && !e.logged).map((e) => e.date);
 
   return {
     today,
@@ -428,7 +580,6 @@ export function summarize(data: AppData, today: DateKey): Summary {
     weeks,
     totalXp,
     level: levelFor(totalXp),
-    lateDays,
     slipFines,
     fineTotal,
     paid,
@@ -468,9 +619,10 @@ export function slipCost(data: Pick<AppData, 'days' | 'settings'>, h: Habit, dat
   return amount;
 }
 
-/** The fined slips logged on one day. */
+/** The fined slips logged on one day (never on a break). */
 export function finedSlips(e: DayEval, settings: Pick<Settings, 'slipFines'>): SlipFine[] {
   const out: SlipFine[] = [];
+  if (e.paused) return out;
   for (const i of e.items) {
     if (i.habit.kind !== 'avoid' || !i.missed) continue;
     const amount = slipFineAmount(settings, i.habit.id, e.date);
@@ -644,7 +796,7 @@ export function weekStats(summary: Summary, start: DateKey, until?: DateKey): We
   return {
     start,
     days: evals.length,
-    logged: evals.filter((e) => e.onTime).length,
+    logged: evals.filter((e) => e.logged && !e.paused).length,
     perfect: evals.filter((e) => e.perfect).length,
     daysOff: evals.filter((e) => e.dayOff).length,
     avgPct: scored.length ? Math.round(scored.reduce((s, e) => s + (e.pct ?? 0), 0) / scored.length) : null,

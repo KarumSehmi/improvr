@@ -1,7 +1,7 @@
 import { Group, Stack, Text, UnstyledButton } from '@mantine/core';
 import { addDays, fmt, range, type DateKey } from '../lib/dates';
 import { featureOn } from '../lib/config';
-import { isOpen, type Summary } from '../lib/engine';
+import type { Summary } from '../lib/engine';
 import { goTo, logDate, openDay, openSos, useNow } from '../lib/hooks';
 import { daypart, logicalNow, type Daypart } from '../lib/moments';
 import { ScoreRing, Tap } from './ui';
@@ -72,17 +72,15 @@ export function DayHeader({ date, summary }: { date: DateKey; summary: Summary }
   );
 }
 
-/** The last 7 days with their scores. Tap one to fill it in; a dot means it still needs locking in. */
+/** The last 7 days with their scores. Tap one to fill it in. */
 export function WeekStrip({ selected, summary }: { selected: DateKey; summary: Summary }) {
   const { today } = summary;
-  // The day Today shows by itself (still last night just after midnight, if that isn't locked in yet).
+  // The day Today shows by itself (still last night just after midnight, if you haven't wrapped it up).
   const home = logDate(useNow(), summary);
   return (
     <div className="week" role="tablist" aria-label="Pick a day">
       {range(addDays(today, -6), today).map((d) => {
         const e = summary.evalByDate[d];
-        const open = isOpen(d, today);
-        const flag = e && !e.closed && !e.dayOff && d !== today ? (open ? 'warn' : 'bad') : null;
         const pct = e?.dayOff ? 100 : (e?.pct ?? 0);
         const color = e?.dayOff ? 'blue' : e?.perfect ? 'teal' : 'brand';
         return (
@@ -94,15 +92,14 @@ export function WeekStrip({ selected, summary }: { selected: DateKey; summary: S
             onClick={() => openDay(d === home ? null : d)}
             role="tab"
             aria-selected={d === selected}
-            aria-label={`${fmt(d, 'dddd D MMMM')}${e?.pct != null ? `, ${e.pct}%` : ''}${flag === 'warn' ? ', not locked in' : flag === 'bad' ? ', missed' : ''}`}
+            aria-label={`${fmt(d, 'dddd D MMMM')}${e?.paused ? ', on a break' : e?.pct != null ? `, ${e.pct}%` : ''}`}
           >
             <span className="week-day-name">{d === today ? 'Today' : fmt(d, 'ddd')}</span>
-            <ScoreRing value={e ? pct : 0} size={36} stroke={3.5} color={color}>
+            <ScoreRing value={e?.paused ? 0 : e ? pct : 0} size={36} stroke={3.5} color={color}>
               <Text fz={13} fw={d === selected ? 900 : 750} className="num" lh={1}>
-                {e?.dayOff ? '🏖' : Number(d.slice(8))}
+                {e?.paused ? '🌿' : e?.dayOff ? '🏖' : Number(d.slice(8))}
               </Text>
             </ScoreRing>
-            {flag && <span className="week-day-flag" data-tone={flag === 'bad' ? 'bad' : undefined} />}
           </Tap>
         );
       })}

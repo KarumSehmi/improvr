@@ -12,7 +12,10 @@ import { useSummary } from '../lib/hooks';
 import { newId, removeItem, upsert, useApp } from '../lib/store';
 import { PanelHead } from './ui';
 
-/** What you owe for days not locked in on time and for fined slips, paying it off, and the history. */
+/**
+ * Charity fines are off unless you put one on a stay-clean habit yourself (its sheet → fine per slip).
+ * If you have: what you owe, paying it off, and the history.
+ */
 export default function FinesCard() {
   const summary = useSummary();
   const settings = useApp((s) => s.settings);
@@ -28,8 +31,26 @@ export default function FinesCard() {
     upsert('payments', { id: newId(), amount: value, paidAt: Date.now() });
     setAmount('');
     if (value >= summary.owed) fireworks();
-    notifications.show({ color: 'teal', title: 'Debt cleared 🙌', message: `£${value} to ${settings.charity}. Now don't miss another day.` });
+    notifications.show({ color: 'teal', title: 'Donated 🙌', message: `£${value} to ${settings.charity}. Good on you.` });
   };
+
+  if (!slipRules.length && !summary.owed) {
+    return (
+      <Card p="md">
+        <PanelHead
+          emoji="💷"
+          color="gray"
+          title="Charity fines are off"
+          sub="Improvr doesn't fine you any more. If you ever want the extra push, put a fine on a stay-clean habit in its settings."
+        />
+        {summary.paid > 0 && (
+          <Text size="xs" c="dimmed" mt="sm">
+            You've donated £{summary.paid} to {settings.charity} so far. That's still good you did.
+          </Text>
+        )}
+      </Card>
+    );
+  }
 
   return (
     <Card p="md" style={summary.owed ? { borderColor: 'color-mix(in srgb, var(--mantine-color-red-6) 45%, transparent)' } : undefined}>
@@ -37,7 +58,7 @@ export default function FinesCard() {
         emoji="💷"
         color={summary.owed ? 'red' : 'teal'}
         title="Charity fines"
-        sub={[`£${settings.fineAmount} a day not locked in on time`, ...slipRules].join(' · ')}
+        sub={slipRules.join(' · ') || 'Nothing new is fined'}
         right={
           <Text fw={900} fz={18} c={summary.owed ? 'var(--bad)' : 'var(--good)'} className="num">
             {summary.owed ? `£${summary.owed} owed` : 'All clear'}
@@ -50,12 +71,6 @@ export default function FinesCard() {
           <Text size="sm">
             Donate <b>£{summary.owed}</b> to <b>{settings.charity}</b>, then log it here.
           </Text>
-          {summary.lateDays.length > 0 && (
-            <Text size="xs" c="dimmed">
-              Not locked in: {summary.lateDays.slice(-10).map((d) => fmt(d, 'ddd D MMM')).join(', ')}
-              {summary.lateDays.length > 10 && ` and ${summary.lateDays.length - 10} more`}
-            </Text>
-          )}
           {summary.slipFines.length > 0 && (
             <Text size="xs" c="dimmed">
               Slips:{' '}
@@ -80,11 +95,10 @@ export default function FinesCard() {
         </Stack>
       )}
 
-      <SimpleGrid cols={2} spacing="xs" mt="md">
+      <SimpleGrid cols={3} spacing="xs" mt="md">
         {[
-          [`£${summary.fineTotal}`, 'fined in total'],
+          [`£${summary.fineTotal}`, 'fined'],
           [`£${summary.paid}`, 'donated'],
-          [summary.lateDays.length, summary.lateDays.length === 1 ? 'day not locked in' : 'days not locked in'],
           [summary.slipFines.length, summary.slipFines.length === 1 ? 'fined slip' : 'fined slips'],
         ].map(([v, l]) => (
           <div key={l} style={{ background: 'var(--raised)', borderRadius: 14, padding: '10px 12px' }}>

@@ -8,6 +8,7 @@ import CravingSOS from './components/CravingSOS';
 import { CardSheet } from './components/BudgetCard';
 import ChatSheet from './components/ChatSheet';
 import HabitSheet from './components/HabitSheet';
+import { JarSheet } from './components/JarCard';
 import { AddHabitSheet } from './components/HabitsEditor';
 import Overlays from './components/Overlays';
 import QuickLog from './components/QuickLog';
@@ -124,7 +125,7 @@ function Shell() {
     ['3', () => goTo('progress')],
     ['4', () => goTo('settings')],
   ]);
-  const alerts = summary.owed > 0 || summary.openUnlogged.some((d) => d !== summary.today);
+  const alerts = summary.owed > 0;
   const badge = alerts ? '!' : dueCount > 0 ? String(dueCount) : null;
   const Page = PAGES[page];
 
@@ -230,6 +231,7 @@ function Shell() {
       <AddHabitSheet />
       <TodoEditor />
       <CardSheet />
+      <JarSheet />
     </AppShell>
   );
 }

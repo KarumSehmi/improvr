@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_BY_ID as HABIT_BY_ID, WORKOUTS, defaultSettings } from './config';
+import { BONUS, BUILT_IN_BY_ID as HABIT_BY_ID, WORKOUTS, defaultSettings } from './config';
 import { addDays, logDeadline, startOfDay } from './dates';
 import { dayOffUsedInWeek, levelFor, runStreak, slipCost, slipFineAmount, summarize, trackChore } from './engine';
 import type { AppData, DayLog } from './types';
@@ -123,35 +123,28 @@ describe('chores carry over', () => {
   });
 });
 
-describe('fines', () => {
-  it('fines a day only once its 24h grace period has passed', () => {
-    const d = data({});
-    expect(summarize(d, '2026-09-22').lateDays).toEqual([]);
-    expect(summarize(d, '2026-09-23').lateDays).toEqual(['2026-09-21']);
+describe('no fines for missing a day', () => {
+  it('a day you never logged costs nothing, however long ago it was', () => {
+    const s = summarize(data({}), '2026-10-10');
+    expect(s.fineTotal).toBe(0);
+    expect(s.owed).toBe(0);
+    expect(s.openUnlogged).toEqual(['2026-10-09', '2026-10-10']);
   });
 
-  it('logging late still costs the fine; logging on time does not', () => {
-    const d = data({
-      '2026-09-21': { closedAt: logDeadline('2026-09-21') - 1 },
-      '2026-09-22': { closedAt: logDeadline('2026-09-22') + 1 },
-    });
-    const s = summarize(d, '2026-09-26');
-    expect(s.lateDays).toEqual(['2026-09-22', '2026-09-23', '2026-09-24']);
-    expect(s.fineTotal).toBe(15);
+  it('any answer at all counts as logged: no locking in', () => {
+    const s = summarize(data({ '2026-09-21': { done: { pills: true } }, '2026-09-22': { mood: 3 }, '2026-09-23': {} }), '2026-09-26');
+    expect(['2026-09-21', '2026-09-22', '2026-09-23'].map((d) => s.evalByDate[d].logged)).toEqual([true, true, false]);
+    expect(s.evalByDate['2026-09-21'].closed).toBe(false);
   });
 
-  it('payments reduce what is owed', () => {
+  it('payments never make you owe less than nothing', () => {
     const d = data({});
     d.payments = { a: { id: 'a', amount: 5, paidAt: 0 } };
-    const s = summarize(d, '2026-09-24');
-    expect(s.fineTotal).toBe(10);
-    expect(s.owed).toBe(5);
-    expect(s.openUnlogged).toEqual(['2026-09-23', '2026-09-24']);
+    expect(summarize(d, '2026-09-24').owed).toBe(0);
   });
 });
 
-describe('slip fines', () => {
-  // Every day locked in on time, so only slips cost anything.
+describe('slip fines (only if you choose them)', () => {
   const onTime = (date: string, log: DayLog = {}): DayLog => ({ ...log, closedAt: logDeadline(date) - 1 });
   const nicotine = { slipFines: { vape: { amount: 5, from: '2026-09-22' } } };
 
@@ -170,17 +163,17 @@ describe('slip fines', () => {
       ['2026-09-22', 'vape', 5],
       ['2026-09-24', 'vape', 5],
     ]);
-    expect(s.lateDays).toEqual([]);
     expect(s.fineTotal).toBe(10);
     expect(s.owed).toBe(10);
   });
 
-  it('counts as soon as the slip is logged, on a day off too, and adds to late-day fines', () => {
+  it('counts as soon as the slip is logged, on a day off too, but never on a break', () => {
     const d = data({ '2026-09-22': { dayOff: true, avoid: { vape: 'slip' } } }, nicotine);
     const s = summarize(d, '2026-09-23');
-    expect(s.lateDays).toEqual(['2026-09-21']);
     expect(s.slipFines.map((f) => f.date)).toEqual(['2026-09-22']);
-    expect(s.fineTotal).toBe(10);
+    expect(s.fineTotal).toBe(5);
+    const away = summarize(data(d.days, { ...nicotine, breaks: [{ from: '2026-09-22', to: '2026-09-22' }] }), '2026-09-23');
+    expect(away.fineTotal).toBe(0);
   });
 
   it('no fine set means slips are free; payments cover slip fines like any other', () => {
@@ -191,17 +184,18 @@ describe('slip fines', () => {
   });
 
   it('slips inside a weekly allowance are free; the ones past it are fined', () => {
+    const takeaway = { id: 'c_takeaway', label: 'No takeaway', emoji: '🍔', section: 'clean' as const, kind: 'avoid' as const, points: 10, weeklyLimit: 1 };
     const d = data(
       {
-        '2026-09-22': onTime('2026-09-22', { avoid: { alcohol: 'slip' } }),
-        '2026-09-24': onTime('2026-09-24', { avoid: { alcohol: 'slip' } }),
+        '2026-09-22': onTime('2026-09-22', { avoid: { c_takeaway: 'slip' } }),
+        '2026-09-24': onTime('2026-09-24', { avoid: { c_takeaway: 'slip' } }),
       },
-      { slipFines: { alcohol: { amount: 3, from: START } } },
+      { customHabits: [takeaway], slipFines: { c_takeaway: { amount: 3, from: START } } },
     );
     const s = summarize(d, '2026-09-24');
     expect(s.slipFines.map((f) => [f.date, f.amount])).toEqual([['2026-09-24', 3]]);
-    expect(slipCost(d, HABIT_BY_ID.alcohol, '2026-09-22')).toBe(0);
-    expect(slipCost(d, HABIT_BY_ID.alcohol, '2026-09-24')).toBe(3);
+    expect(slipCost(d, takeaway, '2026-09-22')).toBe(0);
+    expect(slipCost(d, takeaway, '2026-09-24')).toBe(3);
   });
 
   it('a hidden habit or a fine of £0 costs nothing', () => {
@@ -239,7 +233,7 @@ describe('streaks', () => {
       '2026-09-23': { avoid: { vape: 'clean' } },
     });
     const s = summarize(d, '2026-09-23');
-    expect(s.habitStreaks.vape).toEqual({ current: 1, best: 1 });
+    expect(s.habitStreaks.vape).toMatchObject({ current: 1, best: 1 });
   });
 
   it('unticking something today does not break its streak', () => {
@@ -324,7 +318,8 @@ describe('15 min workout', () => {
     const days: Record<string, DayLog> = { '2026-10-01': { workouts: ['home'] } };
     const s = summarize(data(days, { startDate: '2026-09-28' }), '2026-10-02');
     const without = summarize(data({}, { startDate: '2026-09-28' }), '2026-10-02');
-    expect(s.evalByDate['2026-10-01'].points - without.evalByDate['2026-10-01'].points).toBe(20);
+    // 20 for the workout, and 10 for logging the day at all.
+    expect(s.evalByDate['2026-10-01'].points - without.evalByDate['2026-10-01'].points).toBe(20 + BONUS.logged);
     expect(s.evalByDate['2026-10-01'].required).toBe(without.evalByDate['2026-10-01'].required);
     expect(s.weeks[0].sessions).toBe(0);
   });
@@ -334,7 +329,7 @@ describe('scoring', () => {
   it('day off has no score but still counts as logged', () => {
     const s = summarize(data({ '2026-09-21': { dayOff: true, closedAt: at('2026-09-21') } }), '2026-09-21');
     expect(s.evals[0].pct).toBeNull();
-    expect(s.evals[0].onTime).toBe(true);
+    expect(s.evals[0].logged).toBe(true);
   });
 
   it('gym is worth more than a home workout', () => {
@@ -353,5 +348,118 @@ describe('scoring', () => {
   it('takes over a year of solid days to reach GOAT', () => {
     expect(levelFor(250 * 365).level).toBeLessThan(13);
     expect(levelFor(97_800)).toMatchObject({ level: 13, title: 'GOAT' });
+  });
+});
+
+describe('never miss twice', () => {
+  it('one miss keeps the streak going (without adding to it); two in a row end it', () => {
+    expect(runStreak(['success', 'success', 'fail', 'success'], true)).toEqual({ current: 3, best: 3, missedLast: false });
+    expect(runStreak(['success', 'success', 'fail'], true)).toEqual({ current: 2, best: 2, missedLast: true });
+    expect(runStreak(['success', 'success', 'fail', 'fail', 'success'], true)).toEqual({ current: 1, best: 2, missedLast: false });
+    expect(runStreak(['fail', 'success'], true)).toMatchObject({ current: 1 });
+  });
+
+  it('a habit missed one day keeps its streak, and says so', () => {
+    const d = data({
+      '2026-09-21': { done: { pills: true } },
+      '2026-09-22': { done: { pills: true } },
+      '2026-09-23': { done: { creatine: true } }, // pills forgotten
+      '2026-09-24': { done: { pills: true } },
+    });
+    expect(summarize(d, '2026-09-25').habitStreaks.pills).toMatchObject({ current: 3, best: 3 });
+    expect(summarize(d, '2026-09-25').logStreak.current).toBe(4);
+  });
+
+  it('a nicotine slip still starts the count again: "days nicotine-free" means just that', () => {
+    const d = data({
+      '2026-09-21': { avoid: { vape: 'clean' } },
+      '2026-09-22': { avoid: { vape: 'clean' } },
+      '2026-09-23': { avoid: { vape: 'slip' } },
+      '2026-09-24': { avoid: { vape: 'clean' } },
+    });
+    expect(summarize(d, '2026-09-25').habitStreaks.vape).toMatchObject({ current: 1, best: 2 });
+  });
+});
+
+describe('taking a break', () => {
+  const pills = (from: string, to: string): Record<string, DayLog> => {
+    const out: Record<string, DayLog> = {};
+    for (let d = from; d <= to; d = addDays(d, 1)) out[d] = { done: { pills: true } };
+    return out;
+  };
+
+  it('days on a break are paused: no score, no misses, and streaks carry on after', () => {
+    const days = { ...pills('2026-09-21', '2026-09-25'), ...pills('2026-10-10', '2026-10-11') };
+    const s = summarize(data(days, { breaks: [{ from: '2026-09-26', to: '2026-10-09' }] }), '2026-10-12');
+    expect(s.evalByDate['2026-10-01']).toMatchObject({ paused: true, dayOff: true, pct: null });
+    expect(s.evalByDate['2026-10-01'].items.some((i) => i.missed)).toBe(false);
+    expect(s.habitStreaks.pills.current).toBe(7);
+    expect(s.logStreak.current).toBe(7);
+  });
+
+  it('without the break, the same gap ends the streaks', () => {
+    const days = { ...pills('2026-09-21', '2026-09-25'), ...pills('2026-10-10', '2026-10-11') };
+    const s = summarize(data(days), '2026-10-12');
+    expect(s.habitStreaks.pills.current).toBe(2);
+  });
+
+  it('jobs due during a break start again when you come back, instead of being weeks overdue', () => {
+    const d = data({ '2026-09-22': { done: { bin: true } } }, { easyDays: [], breaks: [{ from: '2026-09-23', to: '2026-10-20' }] });
+    const t = trackChore(HABIT_BY_ID.bin, d, '2026-10-22');
+    expect(t.byDate['2026-10-01'].due).toBe(false);
+    expect(t.byDate['2026-10-21']).toMatchObject({ due: true, overdueDays: 0 });
+  });
+
+  it('an open-ended break runs until you end it', () => {
+    const s = summarize(data({}, { breaks: [{ from: '2026-09-23', to: null }] }), '2026-09-30');
+    expect(s.evalByDate['2026-09-22'].paused).toBe(false);
+    expect(s.evalByDate['2026-09-30'].paused).toBe(true);
+    expect(s.openUnlogged).toEqual([]);
+  });
+});
+
+describe('sleep is scored on a scale', () => {
+  const night = (sleep: string, wake: string): DayLog => ({ times: { sleep, wake } });
+  const credit = (log: DayLog, id: 'sleep' | 'wake') => summarize(data({ '2026-09-22': log }), '2026-09-23').evalByDate['2026-09-22'].items.find((i) => i.habit.id === id);
+
+  it('on target is full marks, close still counts for part of it, two hours late is nothing', () => {
+    expect(credit(night('00:30', '08:30'), 'sleep')).toMatchObject({ done: true, credit: 1 });
+    expect(credit(night('01:30', '08:30'), 'sleep')).toMatchObject({ done: true, credit: 0.75 });
+    expect(credit(night('02:00', '08:30'), 'sleep')).toMatchObject({ done: true, credit: 0.5 });
+    expect(credit(night('02:30', '08:30'), 'sleep')).toMatchObject({ done: false, credit: 0.25 });
+    expect(credit(night('03:30', '08:30'), 'sleep')).toMatchObject({ done: false, credit: 0 });
+    expect(credit(night('00:30', '10:00'), 'wake')).toMatchObject({ done: true, credit: 0.5 });
+  });
+
+  it("the day's score counts the part marks, so a late night isn't a zero", () => {
+    const s = summarize(data({ '2026-09-22': night('01:30', '09:30') }), '2026-09-23');
+    const e = s.evalByDate['2026-09-22'];
+    const full = summarize(data({ '2026-09-22': night('00:30', '08:30') }), '2026-09-23').evalByDate['2026-09-22'];
+    expect(e.completed).toBe(full.completed);
+    expect(e.pct).toBeLessThan(full.pct!);
+    expect(e.pct).toBeGreaterThan(0);
+  });
+});
+
+describe('weighing in', () => {
+  const weigh = (s: ReturnType<typeof summarize>, d: string) => s.evalByDate[d].items.find((i) => i.habit.id === 'weigh')!;
+
+  it("isn't a daily job: it shows up once it's been a week, says how long, and never counts against you", () => {
+    const s = summarize(data({ '2026-09-21': { weight: 80.4, done: { weigh: true } } }), '2026-09-30');
+    expect(weigh(s, '2026-09-21')).toMatchObject({ visible: true, done: true, required: false });
+    expect(weigh(s, '2026-09-24')).toMatchObject({ visible: false, required: false, sinceLast: 3 });
+    expect(weigh(s, '2026-09-28')).toMatchObject({ visible: true, required: false, missed: false, sinceLast: 7 });
+    expect(weigh(s, '2026-09-30').sinceLast).toBe(9);
+    expect(s.evalByDate['2026-09-29'].items.some((i) => i.habit.id === 'weigh' && i.required)).toBe(false);
+  });
+
+  it('you can choose how long before it reminds you', () => {
+    const s = summarize(data({ '2026-09-21': { done: { weigh: true } } }, { frequency: { weigh: [{ from: START, every: 3 }] } }), '2026-09-30');
+    expect(weigh(s, '2026-09-23').visible).toBe(false);
+    expect(weigh(s, '2026-09-24').visible).toBe(true);
+  });
+
+  it('never weighed in: it just asks, gently', () => {
+    expect(weigh(summarize(data({}), '2026-09-22'), '2026-09-22')).toMatchObject({ visible: true, required: false, sinceLast: null });
   });
 });

@@ -4,12 +4,13 @@ import { notifications } from '@mantine/notifications';
 import { IconRefresh, IconX } from '@tabler/icons-react';
 import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
-import { BONUS } from '../lib/config';
+import { BONUS, featureOn } from '../lib/config';
 import { burst, pop } from '../lib/celebrate';
 import { IDEAS, SOS_MINUTES, breathAt, cravingPeak, logUrge } from '../lib/cravings';
-import { answerClean } from '../lib/actions';
+import { answerClean, cleanDays, slipMessage } from '../lib/actions';
 import { slipFineAmount, slipStats } from '../lib/engine';
 import { floatXp } from '../lib/feedback';
+import { jarState, pounds } from '../lib/jar';
 import { openSos, useSummary, useUi } from '../lib/hooks';
 import { logicalNow } from '../lib/moments';
 import { recovery } from '../lib/recovery';
@@ -77,6 +78,8 @@ export default function CravingSOS() {
   const date = logicalNow(new Date(now)).date;
   const beatenToday = days[date]?.urges?.[habit.id] ?? 0;
   const fine = slipFineAmount(settings, habit.id, date);
+  // The reward jar: what staying clean today is worth, and what you'd be heading for.
+  const jar = settings.jar?.habitId === habit.id && featureOn(settings, 'jar') ? jarState(settings.jar, days, date) : null;
   // A slip is logged once a day, so logging it again today costs nothing more.
   const slipCostNow = days[date]?.avoid?.[habit.id] === 'slip' ? 0 : fine;
   const close = () => useUi.setState({ sos: null });
@@ -108,7 +111,8 @@ export default function CravingSOS() {
       confirmProps: { color: 'red' },
       onConfirm: () => {
         // A fined slip says what it cost on its own.
-        if (!answerClean(date, habit, 'slip')) notifications.show({ color: 'gray', title: 'Logged. Honesty beats streaks.', message: 'Be better tomorrow than you were today.' });
+        const before = cleanDays(habit.id);
+        if (!answerClean(date, habit, 'slip')) notifications.show({ color: 'gray', autoClose: 6000, ...slipMessage(habit, before) });
         close();
       },
     });
@@ -209,6 +213,11 @@ export default function CravingSOS() {
             {stats?.saved ? ` · 💰 £${stats.saved} saved` : ''} · 💪 {stats?.urgesAll ?? 0} cravings beaten
             {peak ? ` · they usually hit ${peak.label}` : ''}
           </Text>
+          {jar && settings.jar && (
+            <Text size="sm" fw={800} c="yellow.4" mt={8}>
+              🫙 Staying clean today puts {pounds(jar.today ?? jar.next)} in the jar · {pounds(jar.total)} of {pounds(settings.jar.price)} towards {settings.jar.goal}.
+            </Text>
+          )}
           {fine > 0 && (
             <Text size="sm" fw={800} c="red.4" mt={8}>
               💷 Giving in costs £{fine} to {settings.charity}.

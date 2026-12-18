@@ -22,16 +22,19 @@ const at = (date: string, h: number, m = 0) => {
 
 describe('a habit, day by day', () => {
   it('says how each day went: done, missed, allowed, blank, open, off or not due', () => {
-    const s = sum({
-      '2026-09-21': { done: { pills: true }, avoid: { vape: 'clean', alcohol: 'slip' } },
-      '2026-09-22': { avoid: { vape: 'slip', alcohol: 'slip' }, missed: { pills: true } },
-      '2026-09-23': { dayOff: true },
-      [TODAY]: {},
-    });
+    const s = sum(
+      {
+        '2026-09-21': { done: { pills: true }, avoid: { vape: 'clean', c_takeaway: 'slip' } },
+        '2026-09-22': { avoid: { vape: 'slip', c_takeaway: 'slip' }, missed: { pills: true } },
+        '2026-09-23': { dayOff: true },
+        [TODAY]: {},
+      },
+      { customHabits: [{ id: 'c_takeaway', label: 'No takeaway', emoji: '🍔', section: 'clean' as const, kind: 'avoid' as const, points: 10, weeklyLimit: 1 }] },
+    );
     const st = (id: string, d: string) => dayState(s, s.habits.findIndex((h) => h.id === id), s.evalByDate[d]);
     expect(st('pills', '2026-09-21')).toBe('done');
-    expect(st('alcohol', '2026-09-21')).toBe('allowed'); // the one drinking night a week
-    expect(st('alcohol', '2026-09-22')).toBe('missed'); // the second
+    expect(st('c_takeaway', '2026-09-21')).toBe('allowed'); // the one a week that's fine
+    expect(st('c_takeaway', '2026-09-22')).toBe('missed'); // the second
     expect(st('vape', '2026-09-22')).toBe('missed');
     expect(st('pills', '2026-09-22')).toBe('missed');
     expect(st('pills', '2026-09-23')).toBe('off');
@@ -51,22 +54,22 @@ describe('a habit, day by day', () => {
   });
 
   it('adds up a range, week by week (or month by month) and by day of the week', () => {
-    const s = sum(each(29, (_, i) => ({ done: { weigh: i % 2 === 0 } })));
+    const s = sum(each(29, (_, i) => ({ done: { macro: i % 2 === 0 } })));
     expect(rangeStart(s, '30')).toBe(START);
     expect(rangeStart(s, 'all')).toBe(START);
     expect(rangeStart(sum({}, {}, '2026-12-31'), '30')).toBe('2026-12-02');
-    const t = rangeTally(s, 'weigh', START);
+    const t = rangeTally(s, 'macro', START);
     expect(t).toMatchObject({ days: 30, done: 15, missed: 14, open: 1, judged: 29, rate: 52 });
-    expect(lastDay(s, 'weigh', START, 'missed')).toBe('2026-10-18');
-    expect(lastDay(s, 'weigh', '2026-10-19', 'missed')).toBeNull();
-    expect(periods(s, 'weigh', START).map((p) => p.label)).toEqual(['21 Sep', '28 Sep', '5 Oct', '12 Oct', '19 Oct']);
-    expect(periods(s, 'weigh', START)[0]).toMatchObject({ done: 4, missed: 3, rate: 57 });
-    const week = byWeekday(s, 'weigh', START);
+    expect(lastDay(s, 'macro', START, 'missed')).toBe('2026-10-18');
+    expect(lastDay(s, 'macro', '2026-10-19', 'missed')).toBeNull();
+    expect(periods(s, 'macro', START).map((p) => p.label)).toEqual(['21 Sep', '28 Sep', '5 Oct', '12 Oct', '19 Oct']);
+    expect(periods(s, 'macro', START)[0]).toMatchObject({ done: 4, missed: 3, rate: 57 });
+    const week = byWeekday(s, 'macro', START);
     expect(week.map((w) => w.day)).toEqual([1, 2, 3, 4, 5, 6, 0]);
     expect(week[0]).toMatchObject({ done: 3, missed: 2 }); // Mondays: 21 Sep, 5 & 19 Oct done
     // Past half a year it goes month by month.
     const long = summarize(data({}, { startDate: '2026-01-05' }), TODAY);
-    expect(periods(long, 'weigh', '2026-01-05').map((p) => p.label)).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct']);
+    expect(periods(long, 'macro', '2026-01-05').map((p) => p.label)).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct']);
   });
 
   it('lists runs longest first, counted like the streak on Today', () => {
@@ -80,10 +83,10 @@ describe('a habit, day by day', () => {
 });
 
 describe('nicotine: slips, cravings and what goes with them', () => {
-  // Late nights on even days; slips on days 0, 4, 8 and 12 (all after late nights); drinking on days 1, 4 and 8.
+  // Late nights on even days; slips on days 0, 4, 8 and 12 (all after late nights).
   const days = each(20, (d, i) => ({
     done: { sleep: i % 2 === 1 },
-    avoid: { vape: i % 4 === 0 && i <= 12 ? 'slip' : 'clean', alcohol: [1, 4, 8].includes(i) ? 'slip' : 'clean' },
+    avoid: { vape: i % 4 === 0 && i <= 12 ? 'slip' : 'clean' },
     urges: { vape: 1 },
     urgeAt: { vape: [at(d, i % 3 === 0 ? 9 : 22)] },
     note: i === 8 ? 'Pub with the lads' : undefined,
@@ -93,7 +96,7 @@ describe('nicotine: slips, cravings and what goes with them', () => {
   it('logs each slip with what else was going on', () => {
     const log = slipLog(s, 'vape', START);
     expect(log.map((x) => x.date)).toEqual(['2026-10-03', '2026-09-29', '2026-09-25', '2026-09-21']);
-    expect(log[1]).toMatchObject({ lateNight: true, drinking: true, urges: 1, fine: 5, note: 'Pub with the lads' });
+    expect(log[1]).toMatchObject({ lateNight: true, urges: 1, fine: 5, note: 'Pub with the lads' });
     expect(log[3].fine).toBe(0); // before the fine started
     expect(cleanStats(s, 'vape', START)).toMatchObject({ slips: 4, clean: 16, urges: 20, gap: 4 });
   });
@@ -111,10 +114,10 @@ describe('nicotine: slips, cravings and what goes with them', () => {
     expect(cravingTimes(late, 'vape', START).find((p) => p.id === 'night')?.count).toBe(1);
   });
 
-  it('spots the links: late nights, drinking, and the gap between slips', () => {
+  it('spots the links: late nights, and the gap between slips', () => {
     const ids = patterns(s, 'vape', START).map((p) => p.id);
     expect(ids).toContain('late');
-    expect(ids).toContain('drink');
+    expect(ids).not.toContain('drink');
     expect(ids).toContain('cravings');
     expect(ids).toContain('gap');
     expect(patterns(s, 'vape', START).find((p) => p.id === 'late')?.text).toBe('You slip on 40% of days after a late night, vs 0% after an early one. Protect your bedtime.');
@@ -128,7 +131,7 @@ describe('nicotine: slips, cravings and what goes with them', () => {
 
 describe('sleep and wake: the times', () => {
   const settings = defaultSettings(START);
-  // Weeknights asleep 12:40am, up 8:20; weekends asleep 2:30am (late), up 10am.
+  // Weeknights asleep 12:40am, up 8:20; weekends asleep 2:30am (half an hour late, so close enough), up 10am.
   const days = each(14, (d) => {
     const weekend = [0, 6].includes(weekday(d));
     const l: DayLog = {};
@@ -140,7 +143,7 @@ describe('sleep and wake: the times', () => {
 
   it('finds your usual time, how steady it is, and how long you sleep', () => {
     const t = timeStats(s, 'sleep', START);
-    expect(t).toMatchObject({ logged: 14, onTarget: 10, usual: '00:40', spread: 30, weekdayUsual: '00:40', weekendUsual: '02:30', avgSleep: 457, nights: 14 });
+    expect(t).toMatchObject({ logged: 14, onTarget: 14, usual: '00:40', spread: 30, weekdayUsual: '00:40', weekendUsual: '02:30', avgSleep: 457, nights: 14 });
     expect(t.points[0]).toEqual({ date: START, time: '00:40', scale: 40, ok: true, mins: 460 });
     expect(t.points.at(-1)).toMatchObject({ date: TODAY, time: null, ok: null });
     expect(timeStats(s, 'wake', START)).toMatchObject({ logged: 14, onTarget: 14, usual: '08:20', weekendUsual: '10:00' });
@@ -156,7 +159,7 @@ describe('sleep and wake: the times', () => {
 describe('everyday habits', () => {
   it('links doing it with the rest of the day', () => {
     const s = sum(each(14, (_, i): DayLog => (i % 2 === 0 ? { done: { weigh: true, pills: true, faceAm: true, macro: true, protein: true, facePm: true } } : { done: { pills: true } })));
-    expect(patterns(s, 'weigh', START).map((p) => p.id)).toContain('score');
+    expect(patterns(s, 'macro', START).map((p) => p.id)).toContain('score');
   });
 
   it('knows when you usually tick it off (a tick after midnight is late, not early)', () => {
