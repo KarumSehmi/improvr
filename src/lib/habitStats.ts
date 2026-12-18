@@ -3,7 +3,7 @@
  * of the week, its runs, when cravings hit, what goes with slips — and for sleep and wake, the times.
  * Pure functions over the summary, so they're easy to test.
  */
-import { WEEKDAYS, clockLabel, sleepTargets, timeOnTarget, type Habit } from './config';
+import { WEEKDAYS, clockLabel, sleepTargets, timeCounts, type Habit } from './config';
 import { PARTS, partOf } from './cravings';
 import { addDays, diffDays, fmt, maxKey, minKey, weekday, weekStart, type DateKey } from './dates';
 import { habitOutcome, isOpen, slipFineAmount, type DayEval, type Summary } from './engine';
@@ -177,7 +177,7 @@ export function runs(summary: Summary, habitId: string): Run[] {
 export interface CleanStats {
   clean: number;
   slips: number;
-  /** Slips inside the weekly allowance (e.g. your one drinking night). */
+  /** Slips inside the weekly allowance. */
   allowed: number;
   /** Days nobody answered. */
   unanswered: number;
@@ -216,7 +216,6 @@ export interface Slip {
   /** What it cost in charity fines (0 = nothing). */
   fine: number;
   lateNight: boolean;
-  drinking: boolean;
   urges: number;
   note?: string;
 }
@@ -233,7 +232,6 @@ export function slipLog(summary: Summary, habitId: string, from: DateKey): Slip[
         allowed,
         fine: allowed ? 0 : slipFineAmount(summary.settings, habitId, e.date),
         lateNight: e.log?.done?.sleep === false,
-        drinking: habitId !== 'alcohol' && e.log?.avoid?.alcohol === 'slip',
         urges: e.log?.urges?.[habitId] ?? 0,
         note: e.log?.note?.trim() || undefined,
       };
@@ -281,7 +279,7 @@ export function timeStats(summary: Summary, habitId: string, from: DateKey): Tim
       date: e.date,
       time,
       scale: time ? timeScale(habitId, time) : null,
-      ok: time ? (answer ?? timeOnTarget(habitId, time, sleepTargets(summary.settings, e.date))) : (answer ?? null),
+      ok: time ? timeCounts(habitId, time, sleepTargets(summary.settings, e.date)) : (answer ?? null),
       mins: nightOf(e.log).mins,
     };
   });
@@ -371,16 +369,6 @@ export function patterns(summary: Summary, habitId: string, from: DateKey): Patt
         const [pl, pe] = [share(late, slipped), share(early, slipped)];
         if (pl - pe >= 10) out.push({ id: 'late', emoji: '🌙', tone: 'tip', text: `You slip on ${pl}% of days after a late night, vs ${pe}% after an early one. Protect your bedtime.` });
         else if (late.length >= 5 && early.length >= 5 && Math.abs(pl - pe) < 10) out.push({ id: 'late', emoji: '🌙', tone: 'good', text: `Late nights don't seem to make slips more likely (${pl}% vs ${pe}% after early ones).` });
-      }
-    }
-
-    // Drinking days
-    if (habitId !== 'alcohol' && has('alcohol')) {
-      const drinking = answered.filter((e) => e.log?.avoid?.alcohol === 'slip');
-      const dry = answered.filter((e) => e.log?.avoid?.alcohol === 'clean');
-      if (drinking.length >= 2 && dry.length >= 3) {
-        const [pd, pdry] = [share(drinking, slipped), share(dry, slipped)];
-        if (pd - pdry >= 10) out.push({ id: 'drink', emoji: '🍺', tone: 'tip', text: `On drinking days you slip ${pd}% of the time, vs ${pdry}% on dry days. Go out with a plan.` });
       }
     }
 

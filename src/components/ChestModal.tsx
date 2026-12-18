@@ -14,7 +14,7 @@ const LOOT: Record<ChestTier['tier'], { emoji: string; line: string }> = {
   legendary: { emoji: '👑', line: 'LEGENDARY. Screenshot this.' },
 };
 
-/** Lock a day in on time and you get a chest with a random amount of XP. A perfect day's is golden. */
+/** Wrap up a day and you get a chest with a random amount of XP (if the chest is switched on). A perfect day's is golden. */
 export default function ChestModal() {
   const date = useUi((s) => s.chestDate);
   const summary = useSummary();
@@ -53,7 +53,7 @@ export default function ChestModal() {
                 {golden ? '✨ Golden chest' : '🎁 Reward chest'}
               </Text>
               <Text size="sm" c="dimmed" ta="center">
-                {golden ? 'Perfect day — better odds!' : 'Locked in on time. What did you win?'}
+                {golden ? 'Perfect day — better odds!' : 'Day wrapped up. What did you win?'}
               </Text>
               <motion.div
                 onClick={open}

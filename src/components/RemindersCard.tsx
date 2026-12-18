@@ -175,7 +175,7 @@ export default function RemindersCard() {
             Reminders a day
           </Text>
           <Text size="xs" c="dimmed">
-            Fine & lock-in warnings always come through. Opening the app clears them, and a new one replaces the last.
+            Opening the app clears them, and a new one replaces the last. Nothing comes through while you're on a break.
           </Text>
         </div>
         <Select
@@ -220,7 +220,7 @@ export default function RemindersCard() {
       <SimpleGrid cols={2} spacing="sm" mt="md">
         {time('morning', 'Morning check-in')}
         {time('caffeine', 'Caffeine warning')}
-        {time('lockIn', 'Lock-in reminder')}
+        {time('lockIn', 'Evening log reminder')}
         {time('bedtime', 'Bedtime')}
       </SimpleGrid>
 

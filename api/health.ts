@@ -7,7 +7,7 @@
  */
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { SLEEP_TARGETS, clockLabel, sleepTargets, timeOnTarget } from '../src/lib/config.js';
+import { SLEEP_TARGETS, clockLabel, sleepTargets, timeCounts } from '../src/lib/config.js';
 import type { Settings } from '../src/lib/types.js';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -111,11 +111,12 @@ export function readNight(asleep: unknown, awake: unknown): { asleep: string; aw
 }
 
 /**
- * "Before 1am" = asleep earlier that night (the evening counts as before midnight). "Before 9am" = woke before 09:00.
- * Works for targets before midnight too ("before 11:30pm" isn't met at 23:40). At the weekend the targets are later (2am / 10:30 by default).
+ * Does the night count? "Before 1am" = asleep earlier that night (the evening counts as before midnight), up to an hour
+ * late still counts (for less credit). Works for targets before midnight too. At the weekend the targets are later
+ * (2am / 10:30 by default). The app grades the rest from the times.
  */
 export function judgeSleep(asleep: string, awake: string, targets: { sleep: string; wake: string } = SLEEP_TARGETS.weekday): { sleepOk: boolean; wakeOk: boolean } {
-  return { sleepOk: timeOnTarget('sleep', asleep, targets), wakeOk: timeOnTarget('wake', awake, targets) };
+  return { sleepOk: timeCounts('sleep', asleep, targets), wakeOk: timeCounts('wake', awake, targets) };
 }
 
 /**

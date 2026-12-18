@@ -1,25 +1,26 @@
 /**
- * Wrap up: everything that's still open, one big card at a time — then how the day went, a note
- * for tomorrow, and locking it in. The quickest way to log a whole day (about a minute).
+ * Wrap up: everything that's still open, one big card at a time — then how the day went and a note
+ * for tomorrow. The quickest way to log a whole day (about a minute), and completely optional.
  */
 import { ActionIcon, Button, Group, Modal, Stack, Text } from '@mantine/core';
-import { IconArrowLeft, IconCheck, IconLock, IconX } from '@tabler/icons-react';
+import { notifications } from '@mantine/notifications';
+import { IconArrowLeft, IconCheck, IconX } from '@tabler/icons-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { answerClean, bump, logTime, moveTodo, setDone, setMissed, setSkipped, targetOf, toggleTodo } from '../lib/actions';
+import { answerClean, bump, cleanDays, logTime, moveTodo, setDone, setMissed, setSkipped, slipMessage, targetOf, toggleTodo } from '../lib/actions';
 import { pop } from '../lib/celebrate';
 import { SECTION_BY_ID, habitLabel, scheduleLabel } from '../lib/config';
 import { addDays, relativeDay, type DateKey } from '../lib/dates';
 import { floatXp } from '../lib/feedback';
-import { isOpen, type DayEval } from '../lib/engine';
+import type { DayEval } from '../lib/engine';
 import { useSummary, useToday, useUi } from '../lib/hooks';
-import { lockDay } from '../lib/lock';
+import { wrapUpDay } from '../lib/lock';
 import { dayLabel, repeatLabel, timeLabel } from '../lib/quickadd';
 import { useApp } from '../lib/store';
 import { carriedDays } from '../lib/todos';
 import { wrapQueue, type WrapStep } from '../lib/wrap';
 import { TimeChips } from './TimeLogger';
-import { ScoreRing, Stepper, Tap } from './ui';
+import { Stepper, Tap } from './ui';
 import { accent } from '../lib/style';
 import { MoodPicker, NoteField } from './WrapUpCard';
 
@@ -108,7 +109,6 @@ function Flow({ date, close }: { date: DateKey; close: () => void }) {
   });
 
   if (!e || !step) return null;
-  const open = isOpen(date, today);
 
   let body: ReactNode = null;
   if (step.kind === 'habit') {
@@ -139,11 +139,15 @@ function Flow({ date, close }: { date: DateKey; close: () => void }) {
       let buttons: ReactNode;
       if (h.kind === 'avoid') {
         const allowed = !!item.allowance && item.allowance.used < item.allowance.limit;
-        Object.assign(keys, { yes: () => (answerClean(date, h, 'clean'), next()), no: () => (answerClean(date, h, 'slip'), next()) });
+        const slip = () => {
+          if (!answerClean(date, h, 'slip') && !allowed) notifications.show({ color: 'gray', autoClose: 6000, ...slipMessage(h, cleanDays(h.id)) });
+          next();
+        };
+        Object.assign(keys, { yes: () => (answerClean(date, h, 'clean'), next()), no: slip });
         buttons = (
           <>
-            <Answer tone={allowed ? 'warn' : 'bad'} onClick={keys.no!}>
-              {h.weeklyLimit ? (h.id === 'alcohol' ? 'Drank' : 'Did it') : 'Slipped'}
+            <Answer tone="warn" onClick={keys.no!}>
+              {h.weeklyLimit ? 'Did it' : 'Slipped'}
             </Answer>
             <Answer tone="good" onClick={keys.yes!}>
               <IconCheck size={20} stroke={3} /> Clean
@@ -157,7 +161,7 @@ function Flow({ date, close }: { date: DateKey; close: () => void }) {
         Object.assign(keys, { yes: () => (setDone(date, h, true), next()), no: () => (setMissed(date, h, true), next()) });
         buttons = (
           <>
-            <Answer tone="bad" onClick={keys.no!}>
+            <Answer onClick={keys.no!}>
               <IconX size={20} stroke={3} /> {h.kind === 'chore' ? 'Not today' : 'Not done'}
             </Answer>
             <Answer tone="good" onClick={keys.yes!}>
@@ -247,47 +251,23 @@ function Flow({ date, close }: { date: DateKey; close: () => void }) {
             <NoteField date={date} note={log?.note ?? ''} />
           </div>
         </div>
-        <Button size="lg" variant="gradient" onClick={next}>
-          {steps[i + 1] ? 'Next' : 'Finish'}
-        </Button>
-      </Stack>
-    );
-  } else if (step.kind === 'lock') {
-    const pct = e.pct ?? 0;
-    const lock = () => {
-      close();
-      lockDay(date, e, open);
-    };
-    Object.assign(keys, { yes: lock });
-    body = (
-      <Stack gap="lg" align="stretch">
-        <div className="run-card" style={accent('violet')}>
-          <div className="eyebrow">That's {date === today ? 'today' : relativeDay(date, today).toLowerCase()}</div>
-          <Group justify="center" mt="lg" mb="sm">
-            <ScoreRing value={pct} size={150} stroke={13} color={pct >= 100 ? 'teal' : 'brand'}>
-              <Stack gap={0} align="center">
-                <Text fz={38} fw={900} className="num" lh={1}>
-                  {pct}%
-                </Text>
-                <Text size="xs" c="dimmed" fw={700}>
-                  {e.completed}/{e.required} done
-                </Text>
-              </Stack>
-            </ScoreRing>
-          </Group>
-          <Text fw={900} fz={20} c="var(--xp)">
-            +{e.points} XP
-          </Text>
-          <Text size="sm" c="dimmed" fw={600} mt={6}>
-            {open ? 'Lock it in on time for +10 XP and a reward chest.' : "It's past the deadline, so the fine stands — but it still counts for your history."}
-          </Text>
-        </div>
-        <Button size="xl" variant="gradient" leftSection={<IconLock size={20} />} onClick={lock}>
-          Lock in {relativeDay(date, today).toLowerCase()}
-        </Button>
-        <Button variant="subtle" color="gray" onClick={close}>
-          Not yet
-        </Button>
+        {steps[i + 1] ? (
+          <Button size="lg" variant="gradient" onClick={next}>
+            Next
+          </Button>
+        ) : (
+          <Button
+            size="lg"
+            variant="gradient"
+            leftSection={<IconCheck size={18} stroke={3} />}
+            onClick={() => {
+              close();
+              wrapUpDay(date, e);
+            }}
+          >
+            Done for {date === today ? 'today' : relativeDay(date, today).toLowerCase()}
+          </Button>
+        )}
       </Stack>
     );
   }

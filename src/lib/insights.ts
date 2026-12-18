@@ -70,7 +70,7 @@ export function insights(summary: Summary): Insight[] {
       out.push({ id: `urges-${s.habit.id}`, emoji: '🌊', tone: 'good', weight: 84, text: `Cravings for ${label} are fading: ${s.urges7} this week vs ${s.urgesPrev7} the week before.` });
     }
     if (s.saved != null && s.saved >= 5) {
-      out.push({ id: `saved-${s.habit.id}`, emoji: '💷', tone: 'good', weight: 76, text: `Staying off ${label} has saved you £${s.saved}${s.savedSinceSlip != null && s.savedSinceSlip !== s.saved ? ` (£${s.savedSinceSlip} since your last slip)` : ''}.` });
+      out.push({ id: `saved-${s.habit.id}`, emoji: '💷', tone: 'good', weight: 76, text: `Staying off ${label} has saved you £${s.saved}${s.savedSinceSlip && s.savedSinceSlip !== s.saved ? ` (£${s.savedSinceSlip} since your last slip)` : ''}.` });
     }
   }
 
@@ -128,15 +128,6 @@ export function insights(summary: Summary): Insight[] {
     }
   }
 
-  // The day after drinking
-  if (has('alcohol')) {
-    const after = past.filter((e) => summary.evalByDate[addDays(e.date, -1)]?.log?.avoid?.alcohol === 'slip');
-    const others = past.filter((e) => summary.evalByDate[addDays(e.date, -1)]?.log?.avoid?.alcohol === 'clean');
-    const r = compare(after.map((e) => e.pct ?? 0), others.map((e) => e.pct ?? 0), 2);
-    if (r && r.b - r.a >= 10) {
-      out.push({ id: 'hangover', emoji: '🍺', tone: 'tip', weight: 75, text: `The day after drinking you average ${Math.round(r.a)}%, vs ${Math.round(r.b)}% normally.` });
-    }
-  }
 
   // Mood
   const moodDays = past.filter((e) => e.log?.mood);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { achievements } from './achievements';
-import { defaultSettings } from './config';
+import { BONUS, defaultSettings } from './config';
 import { addDays, startOfDay } from './dates';
 import { slipStats, summarize, totalSaved } from './engine';
 import { dueNudges } from './nudges';
@@ -13,26 +13,36 @@ function data(days: Record<string, DayLog> = {}, extra: Partial<Settings> = {}):
 }
 const item = (d: AppData, date: string, id: string, today = date) => summarize(d, today).evalByDate[date].items.find((i) => i.habit.id === id)!;
 
-describe('weekly allowance (alcohol)', () => {
-  it('the first drinking night of the week is fine, the second is a slip', () => {
-    const d = data({
-      '2026-09-21': { avoid: { alcohol: 'clean' } },
-      '2026-09-22': { avoid: { alcohol: 'slip' } },
-      '2026-09-24': { avoid: { alcohol: 'slip' } },
-      '2026-09-28': { avoid: { alcohol: 'slip' } }, // new week, allowance resets
-    });
-    expect(item(d, '2026-09-22', 'alcohol', '2026-09-28')).toMatchObject({ done: true, missed: false, allowance: { used: 1, limit: 1, allowed: true } });
-    expect(item(d, '2026-09-24', 'alcohol', '2026-09-28')).toMatchObject({ done: false, missed: true, allowance: { used: 2, allowed: false } });
-    expect(item(d, '2026-09-28', 'alcohol')).toMatchObject({ done: true, missed: false });
+describe('weekly allowance (on a stay-clean habit of your own)', () => {
+  const takeaway = { customHabits: [{ id: 'c_takeaway', label: 'No takeaway', emoji: '🍔', section: 'clean' as const, kind: 'avoid' as const, points: 10, weeklyLimit: 1 }] };
+  const id = 'c_takeaway';
+
+  it('the first one of the week is fine, the second is a slip', () => {
+    const d = data(
+      {
+        '2026-09-21': { avoid: { [id]: 'clean' } },
+        '2026-09-22': { avoid: { [id]: 'slip' } },
+        '2026-09-24': { avoid: { [id]: 'slip' } },
+        '2026-09-28': { avoid: { [id]: 'slip' } }, // new week, allowance resets
+      },
+      takeaway,
+    );
+    expect(item(d, '2026-09-22', id, '2026-09-28')).toMatchObject({ done: true, missed: false, allowance: { used: 1, limit: 1, allowed: true } });
+    expect(item(d, '2026-09-24', id, '2026-09-28')).toMatchObject({ done: false, missed: true, allowance: { used: 2, allowed: false } });
+    expect(item(d, '2026-09-28', id)).toMatchObject({ done: true, missed: false });
   });
 
-  it('an allowed night keeps the streak but earns no XP, and you can set your own limit', () => {
-    const d = data({ '2026-09-21': { avoid: { alcohol: 'clean' } }, '2026-09-22': { avoid: { alcohol: 'slip' } } });
+  it('an allowed one keeps the streak but earns no XP, and you can set your own limit', () => {
+    const d = data({ '2026-09-21': { avoid: { [id]: 'clean' } }, '2026-09-22': { avoid: { [id]: 'slip' } } }, takeaway);
     const s = summarize(d, '2026-09-22');
-    expect(s.habitStreaks.alcohol.current).toBe(2);
-    expect(s.evalByDate['2026-09-22'].points).toBe(0);
-    const strict = data(d.days, { weeklyLimits: { alcohol: 0 } });
-    expect(item(strict, '2026-09-22', 'alcohol')).toMatchObject({ missed: true });
+    expect(s.habitStreaks[id].current).toBe(2);
+    expect(s.evalByDate['2026-09-22'].points).toBe(BONUS.logged); // just the XP for logging the day
+    const strict = data(d.days, { ...takeaway, weeklyLimits: { [id]: 0 } });
+    expect(item(strict, '2026-09-22', id)).toMatchObject({ missed: true });
+  });
+
+  it('there are no alcohol rules any more', () => {
+    expect(summarize(data(), START).habits.some((h) => h.id === 'alcohol')).toBe(false);
   });
 });
 
@@ -40,8 +50,8 @@ describe('urges and money saved', () => {
   it('each urge beaten is worth XP, capped per day', () => {
     const a = summarize(data({ [START]: { urges: { vape: 2 } } }), START).evals[0].points;
     const b = summarize(data({ [START]: { urges: { vape: 9 } } }), START).evals[0].points;
-    expect(a).toBe(10);
-    expect(b).toBe(15);
+    expect(a - BONUS.logged).toBe(10);
+    expect(b - BONUS.logged).toBe(15);
   });
 
   it('works out money saved from clean days', () => {
@@ -69,9 +79,8 @@ describe('smart notifications', () => {
     expect(at(8, 45)).toContain('morning');
     expect(at(8, 45, { morning: '2026-09-22' })).not.toContain('morning');
     expect(at(13, 50)).toContain('caffeine');
-    expect(at(22, 40)).toContain('lockin');
-    expect(at(20, 5)).toContain('deadline'); // yesterday (the 21st) isn't locked in
-    expect(at(23, 35)).toContain('lastcall');
+    expect(at(22, 40)).toContain('lockin'); // nothing logged today
+    expect(at(22, 40, { lockin: '2026-09-22' })).not.toContain('lockin');
   });
 
   it('stays quiet when you are on top of it, or have switched it off', () => {

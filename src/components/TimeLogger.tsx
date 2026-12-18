@@ -1,14 +1,15 @@
 /**
  * Sleep and wake: tap the time you fell asleep or got up instead of answering yes or no. One tap logs it,
- * and the app works out whether that hit the day's target (and how long you slept). Chips sit around your
- * target and your usual time; "Now" logs the moment you're up; "Other time" takes anything exact.
+ * and the app works out how close it was to the day's target (and how long you slept). Chips sit around your
+ * target and your usual time, green on target and amber close enough to count; "Now" logs the moment you're up;
+ * "Other time" takes anything exact.
  */
 import { Button, Group } from '@mantine/core';
 import { TimeInput } from '@mantine/dates';
-import { IconCheck, IconClock, IconX } from '@tabler/icons-react';
+import { IconCheck, IconClock, IconMoonStars } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { clockLabel, sleepTargets, timeOnTarget, type Habit } from '../lib/config';
+import { clockLabel, sleepTargets, timeGrade, type Habit, type TimeGrade } from '../lib/config';
 import type { DateKey } from '../lib/dates';
 import { useNow } from '../lib/hooks';
 import { logicalNow } from '../lib/moments';
@@ -67,17 +68,19 @@ export function TimeChips({ habit, date, selected, layout = 'row', color, onPick
 
   const targets = sleepTargets(settings, date);
   const chip = (time: string) => {
-    const ok = timeOnTarget(habit.id, time, targets);
+    const g = timeGrade(habit.id, time, targets);
+    const ok = g === 'hit';
     return (
       <Tap
         key={time}
         className="tchip"
         data-ok={ok || undefined}
+        data-close={g === 'close' || undefined}
         data-on={time === selected || undefined}
         data-usual={time === usualChip || undefined}
         data-focus={time === focus || undefined}
         onClick={(e) => onPick(time, e)}
-        aria-label={`${clockLabel(time)}${ok ? ', on target' : ''}${time === usualChip ? ', about your usual' : ''}`}
+        aria-label={`${clockLabel(time)}${ok ? ', on target' : g === 'close' ? ', close enough to count' : ''}${time === usualChip ? ', about your usual' : ''}`}
         aria-pressed={time === selected}
       >
         {shortClock(time)}
@@ -140,12 +143,22 @@ export function TimeChips({ habit, date, selected, layout = 'row', color, onPick
   );
 }
 
-/** What's logged: the time with a ✓ (on target) or ✕ (late). Tap to change it. */
-export function TimePill({ time, ok, open, onClick }: { time: string | null; ok: boolean; open?: boolean; onClick: () => void }) {
+const GRADE_WORD: Record<TimeGrade, string> = { hit: 'On target', close: 'Close', late: 'Late' };
+
+/** What's logged: the time, green on target, amber when close (it still counts), orange when late. Tap to change it. */
+export function TimePill({ time, grade, open, onClick }: { time: string | null; grade: TimeGrade; open?: boolean; onClick: () => void }) {
   return (
-    <Tap className="tpill" data-ok={ok || undefined} data-open={open || undefined} onClick={onClick} aria-label={`${time ? clockLabel(time) : ok ? 'On target' : 'Late'} — change`} aria-expanded={open}>
-      {ok ? <IconCheck size={15} stroke={3} /> : <IconX size={15} stroke={3} />}
-      {time ? clockLabel(time) : ok ? 'On time' : 'Late'}
+    <Tap
+      className="tpill"
+      data-ok={grade === 'hit' || undefined}
+      data-grade={grade}
+      data-open={open || undefined}
+      onClick={onClick}
+      aria-label={`${time ? `${clockLabel(time)}, ` : ''}${GRADE_WORD[grade].toLowerCase()} — change`}
+      aria-expanded={open}
+    >
+      {grade === 'late' ? <IconMoonStars size={15} stroke={2.4} /> : <IconCheck size={15} stroke={3} />}
+      {time ? clockLabel(time) : GRADE_WORD[grade]}
     </Tap>
   );
 }

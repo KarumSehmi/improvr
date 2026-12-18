@@ -37,9 +37,9 @@ function daily(uid: string, title: string, description: string, time: string, to
 export function buildReminders(settings: Settings, summary: Summary, birthdays: Record<string, Birthday>, today: DateKey = dateKey()): string {
   const r = reminderTimes(settings);
   const events: EventAttributes[] = [
-    daily('morning', '🌅 Morning check-in', 'Weigh in, pills, face wash. Open Improvr.', r.morning, today),
+    daily('morning', '🌅 Morning check-in', 'A few taps on Improvr.', r.morning, today),
     daily('caffeine', `☕ Caffeine cutoff at ${clockLabel(caffeineCutoff(settings))}`, 'Last coffee now.', r.caffeine, today),
-    daily('lockin', '🔒 Lock in today on Improvr', `Answer honestly, write your note, lock it in. Miss the deadline and it's £${settings.fineAmount} to charity.`, r.lockIn, today),
+    daily('lockin', '📝 Log today on Improvr', 'A minute to tick off what you did. Anything counts.', r.lockIn, today),
     daily('bedtime', `🌙 Bed by ${clockLabel(weekdayTargets(settings).sleep)}`, 'Phone down. Face routine. Lights off.', r.bedtime, today),
   ];
 

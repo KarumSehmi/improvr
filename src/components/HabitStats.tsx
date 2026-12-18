@@ -131,8 +131,6 @@ const flame = (n: number) => (
     <span className="flame">🔥</span> {n}
   </>
 );
-/** "drinking nights" for the one with an allowance (it's the honest word), "slips" for the rest. */
-const slipNoun = (h: Habit) => (h.id === 'alcohol' ? 'drinking nights' : 'slips');
 
 function Header({ habit, summary, color }: { habit: Habit; summary: Summary; color: string }) {
   const sec = SECTION_BY_ID[habit.section];
@@ -172,7 +170,7 @@ function CleanTiles({ summary, habit, from }: { summary: Summary; habit: Habit; 
         { value: c.clean, label: 'clean days', sub: answered ? `${Math.round((c.clean / answered) * 100)}% of days answered` : 'none answered yet', tone: 'good' },
         {
           value: c.slips,
-          label: slipNoun(habit),
+          label: 'slips',
           sub: c.allowed ? `${c.allowed} inside your allowance` : all?.lastSlip ? `last: ${relativeDay(all.lastSlip, summary.today)}` : 'none yet 🙌',
           tone: c.slips > c.allowed ? 'bad' : undefined,
         },
@@ -189,7 +187,7 @@ function TimeTiles({ summary, habit, from }: { summary: Summary; habit: Habit; f
     <Tiles
       items={[
         { value: t.usual ? clockLabel(t.usual) : '—', label: habit.id === 'sleep' ? 'usual bedtime' : 'usual wake-up', sub: t.spread != null ? `give or take ${formatDuration(t.spread)}` : 'log a few to see it' },
-        { value: t.answered ? `${t.onTarget}/${t.answered}` : '—', label: 'on target', sub: t.answered ? `${Math.round((t.onTarget / t.answered) * 100)}% of ${habit.id === 'sleep' ? 'nights' : 'mornings'}` : undefined, tone: 'good' },
+        { value: t.answered ? `${t.onTarget}/${t.answered}` : '—', label: 'on target or close', sub: t.answered ? `${Math.round((t.onTarget / t.answered) * 100)}% of ${habit.id === 'sleep' ? 'nights' : 'mornings'}` : undefined, tone: 'good' },
         { value: t.avgSleep != null ? formatDuration(t.avgSleep) : '—', label: 'average sleep', sub: t.nights ? plural(t.nights, 'night') : 'log both times to see it' },
         { value: flame(streak.current), label: 'in a row', sub: `best ${streak.best}`, tone: 'streak' },
       ]}
@@ -267,7 +265,7 @@ function WeekChart({ summary, habit, from, color }: { summary: Summary; habit: H
   if (habit.kind === 'avoid') {
     const data = ps.map((p) => ({ label: p.label, clean: p.done, slips: p.missed + p.allowed }));
     return (
-      <Panel title={title} sub={`Clean days and ${slipNoun(habit)}`}>
+      <Panel title={title} sub="Clean days and slips">
         <BarChart
           h={200}
           data={data}
@@ -275,7 +273,7 @@ function WeekChart({ summary, habit, from, color }: { summary: Summary; habit: H
           type="stacked"
           series={[
             { name: 'clean', label: 'Clean', color: 'teal.5' },
-            { name: 'slips', label: habit.id === 'alcohol' ? 'Drank' : 'Slipped', color: 'red.6' },
+            { name: 'slips', label: 'Slipped', color: 'red.6' },
           ]}
           withLegend
           legendProps={{ verticalAlign: 'bottom', height: 30 }}
@@ -311,7 +309,7 @@ function WeekChart({ summary, habit, from, color }: { summary: Summary; habit: H
   );
 }
 
-/** A night's dot: teal on target, red when late, ringed so it stands off the line. */
+/** A night's dot: teal on target or close, red when over an hour late, ringed so it stands off the line. */
 function TimeDot({ index, cx, cy, payload }: DotItemDotProps) {
   const ok = (payload as { ok?: boolean | null } | undefined)?.ok;
   if (cx == null || cy == null || ok == null) return <g key={index} />;
@@ -397,8 +395,8 @@ const HEADS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 /** What each kind of day is called for this habit. */
 function stateWords(h: Habit): Record<DayState, string> {
-  if (h.kind === 'avoid') return { done: 'Clean', missed: h.id === 'alcohol' ? 'Drank' : 'Slipped', allowed: 'Inside your allowance', blank: 'Not answered', open: 'Still open', off: 'Day off', none: 'Not tracked' };
-  if (h.kind === 'time') return { done: 'On target', missed: 'Late', allowed: 'Allowed', blank: 'Not answered', open: 'Still open', off: 'Day off', none: 'Not tracked' };
+  if (h.kind === 'avoid') return { done: 'Clean', missed: 'Slipped', allowed: 'Inside your allowance', blank: 'Not answered', open: 'Still open', off: 'Day off', none: 'Not tracked' };
+  if (h.kind === 'time') return { done: 'On target or close', missed: 'Over an hour late', allowed: 'Allowed', blank: 'Not answered', open: 'Still open', off: 'Day off', none: 'Not tracked' };
   return { done: 'Done', missed: h.kind === 'chore' ? 'Not done (carried over)' : 'Not done', allowed: 'Allowed', blank: 'Not answered', open: 'Still open', off: 'Day off', none: 'Not due' };
 }
 
@@ -422,9 +420,9 @@ function Calendar({ summary, habit }: { summary: Summary; habit: Habit }) {
   };
   const sub =
     habit.kind === 'avoid'
-      ? `${count('done')} clean · ${count('missed') + count('allowed')} ${slipNoun(habit)}`
+      ? `${count('done')} clean · ${count('missed') + count('allowed')} slips`
       : habit.kind === 'time'
-        ? `${count('done')} on target · ${count('missed')} late`
+        ? `${count('done')} on target or close · ${count('missed')} over an hour late`
         : `${count('done')} done · ${count('missed')} missed`;
   return (
     <Panel
@@ -591,14 +589,14 @@ function Weekdays({ summary, habit, from }: { summary: Summary; habit: Habit; fr
     const total = slips.reduce((a, b) => a + b, 0);
     if (!total) return null;
     return (
-      <Panel title={`${habit.id === 'alcohol' ? 'Drinking nights' : 'Slips'} by day of the week`} sub={`${total} in this stretch`}>
+      <Panel title="Slips by day of the week" sub={`${total} in this stretch`}>
         <WeekdayBars items={week.map((w, i) => ({ day: w.day, value: slips[i], text: String(slips[i]) }))} max={Math.max(...slips)} tone="bad" />
       </Panel>
     );
   }
   if (!week.some((w) => w.judged)) return null;
   return (
-    <Panel title="By day of the week" sub={habit.kind === 'time' ? '% of days on target' : '% of days done, when it was due'}>
+    <Panel title="By day of the week" sub={habit.kind === 'time' ? '% of days on target or close' : '% of days done, when it was due'}>
       <WeekdayBars items={week.map((w) => ({ day: w.day, value: w.rate, text: w.rate == null ? '–' : `${w.rate}%` }))} max={100} />
     </Panel>
   );
@@ -634,7 +632,7 @@ function Slips({ summary, habit, from }: { summary: Summary; habit: Habit; from:
   if (!log.length) return null;
   const shown = all ? log : log.slice(0, 5);
   return (
-    <Panel title={habit.id === 'alcohol' ? 'Every drinking night' : 'Every slip'} sub="Newest first, with what else was going on">
+    <Panel title="Every slip" sub="Newest first, with what else was going on">
       {shown.map((s) => (
         <div key={s.date} className="hrow">
           <div className="hrow-main" style={{ minHeight: 0, alignItems: 'flex-start' }}>
@@ -649,7 +647,6 @@ function Slips({ summary, habit, from }: { summary: Summary; habit: Habit; from:
               </Text>
               <Meta>
                 {s.lateNight && <M>🌙 after a late night</M>}
-                {s.drinking && <M>🍺 drinking that day</M>}
                 {s.urges > 0 && <M>💪 {plural(s.urges, 'craving')} beaten</M>}
                 {s.fine > 0 && <M tone="bad">£{s.fine} to charity</M>}
               </Meta>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { judgeSleep } from '../../api/health';
 import { applyDone, applyTime } from './actions';
-import { BUILT_IN_BY_ID, defaultSettings, timeOnTarget } from './config';
+import { BUILT_IN_BY_ID, defaultSettings, timeCounts, timeCredit, timeGrade, timeOnTarget } from './config';
 import { summarize } from './engine';
 import { minutesToClock, nightOf, shortClock, timeChoices, typicalTime, usualTime } from './sleep';
 import type { AppData, DayLog } from './types';
@@ -13,15 +13,21 @@ const settings = defaultSettings(START);
 const targets = { sleep: '01:00', wake: '09:00' };
 
 describe('sleep and wake times', () => {
-  it('judges a time against its target — strictly before, with the evening before midnight', () => {
+  it('judges a time against its target: strictly before is a hit, with the evening before midnight', () => {
     expect(timeOnTarget('sleep', '23:30', targets)).toBe(true);
     expect(timeOnTarget('sleep', '00:59', targets)).toBe(true);
     expect(timeOnTarget('sleep', '01:00', targets)).toBe(false);
     expect(timeOnTarget('sleep', '02:15', targets)).toBe(false);
     expect(timeOnTarget('wake', '08:59', targets)).toBe(true);
     expect(timeOnTarget('wake', '09:00', targets)).toBe(false);
-    // The Apple Watch judges the same way
-    expect(judgeSleep('00:59', '09:00', targets)).toEqual({ sleepOk: true, wakeOk: false });
+    // The Apple Watch judges the same way, with the same hour's grace
+    expect(judgeSleep('00:59', '10:01', targets)).toEqual({ sleepOk: true, wakeOk: false });
+  });
+
+  it('scores it on a scale: full marks on target, an hour late still counts, nothing at two hours', () => {
+    expect(['00:30', '01:00', '01:30', '02:00', '02:30', '03:00', '04:00'].map((t) => timeCredit('sleep', t, targets))).toEqual([1, 1, 0.75, 0.5, 0.25, 0, 0]);
+    expect(['00:30', '01:00', '02:00', '02:01'].map((t) => timeCounts('sleep', t, targets))).toEqual([true, true, true, false]);
+    expect(['08:00', '09:00', '09:40', '10:30'].map((t) => timeGrade('wake', t, targets))).toEqual(['hit', 'close', 'close', 'late']);
   });
 
   it('offers half-hour chips around the target, stretched to take in your usual time', () => {
@@ -60,10 +66,10 @@ describe('sleep and wake times', () => {
 
   it('logging a time saves it and works out the target for that day (later at the weekend)', () => {
     const tue: DayLog = { missed: { sleep: true } };
-    applyTime(tue, BUILT_IN_BY_ID.sleep, '01:30', settings, TUE);
-    expect(tue).toMatchObject({ times: { sleep: '01:30' }, done: { sleep: false }, missed: {} });
+    applyTime(tue, BUILT_IN_BY_ID.sleep, '02:30', settings, TUE);
+    expect(tue).toMatchObject({ times: { sleep: '02:30' }, done: { sleep: false }, missed: {} });
     applyTime(tue, BUILT_IN_BY_ID.wake, '08:40', settings, TUE);
-    expect(tue).toMatchObject({ times: { sleep: '01:30', wake: '08:40' }, done: { sleep: false, wake: true } });
+    expect(tue).toMatchObject({ times: { sleep: '02:30', wake: '08:40' }, done: { sleep: false, wake: true } });
 
     const sat: DayLog = {};
     applyTime(sat, BUILT_IN_BY_ID.sleep, '01:30', settings, SAT);
@@ -73,20 +79,20 @@ describe('sleep and wake times', () => {
     expect(sat.done?.sleep).toBeUndefined();
   });
 
-  it('the day counts it like before: on target is done, late is an honest miss', () => {
+  it('the day counts it: on target or close is done, over an hour late is an honest miss', () => {
     const tue: DayLog = {};
     applyTime(tue, BUILT_IN_BY_ID.sleep, '00:40', settings, TUE);
-    applyTime(tue, BUILT_IN_BY_ID.wake, '09:20', settings, TUE);
+    applyTime(tue, BUILT_IN_BY_ID.wake, '10:20', settings, TUE);
     const data: AppData = { days: { [TUE]: tue }, events: {}, birthdays: {}, payments: {}, todos: {}, spending: {}, settings };
     const items = summarize(data, TUE).evalByDate[TUE].items;
     expect(items.find((i) => i.habit.id === 'sleep')).toMatchObject({ done: true, missed: false });
     expect(items.find((i) => i.habit.id === 'wake')).toMatchObject({ done: false, missed: true });
   });
 
-  it('a plain "yes" keeps a time that was on target, and drops one that was late', () => {
+  it('a plain "yes" keeps a time that counted, and drops one that was too late', () => {
     const l: DayLog = {};
     applyTime(l, BUILT_IN_BY_ID.sleep, '00:30', settings, TUE);
-    applyTime(l, BUILT_IN_BY_ID.wake, '10:00', settings, TUE);
+    applyTime(l, BUILT_IN_BY_ID.wake, '10:30', settings, TUE);
     applyDone(l, BUILT_IN_BY_ID.sleep, true, settings);
     applyDone(l, BUILT_IN_BY_ID.wake, true, settings);
     expect(l.times).toEqual({ sleep: '00:30' });

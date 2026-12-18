@@ -22,7 +22,7 @@ export interface Trend {
   scored: number;
 }
 
-/** A day only counts once it's done with: locked in, or its logging window has passed. */
+/** A day only counts once it's done with: wrapped up, or a day or two has passed so it can't change much. */
 export function finishedScore(e: DayEval | undefined, today: DateKey): number | null {
   if (!e || e.dayOff || e.pct == null) return null;
   return e.closed || !isOpen(e.date, today) ? e.pct : null;

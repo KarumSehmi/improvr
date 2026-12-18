@@ -1,6 +1,6 @@
 /**
  * The day in moments: which part of the day it is, the three check-ins, what's due right now
- * (the number on the app icon), racing yesterday's pace, the daily bonus quest and the reward chest.
+ * (the number on the app icon), the daily bonus quest and the reward chest.
  */
 // .js endings because this file also runs on the server (server/notify.ts).
 import { CHECKINS, QUESTS, REFLECTION_PROMPTS, sectionHour, type CheckinId, type Quest, type SectionId } from './config.js';
@@ -69,29 +69,6 @@ export function sectionLater(id: SectionId, hour: number, settings?: Pick<Settin
   return hour < sectionHour(settings, id);
 }
 
-export interface SectionStatus {
-  /** Items shown in the section today. */
-  items: ItemEval[];
-  total: number;
-  done: number;
-  /** Answered "no" (missed, slipped, didn't do it). */
-  missed: number;
-  /** Not answered yet. */
-  open: ItemEval[];
-  /** Everything done. */
-  complete: boolean;
-  /** Everything answered, done or not — nothing left to do here today. */
-  closed: boolean;
-}
-
-export function sectionStatus(e: DayEval, id: SectionId): SectionStatus {
-  const items = e.items.filter((i) => i.habit.section === id && i.visible);
-  const req = items.filter((i) => i.required);
-  const done = req.filter((i) => i.done).length;
-  const open = req.filter((i) => !i.done && !i.missed);
-  return { items, total: req.length, done, missed: req.length - done - open.length, open, complete: req.length > 0 && done === req.length, closed: req.length > 0 && !open.length };
-}
-
 /** Still-open items whose part of the day has started. */
 export function dueNow(e: DayEval, hour: number, settings?: Pick<Settings, 'sectionHours'>): ItemEval[] {
   if (e.dayOff || e.closed) return [];
@@ -111,25 +88,6 @@ export function hatTrickStreak(evals: DayEval[]): number {
     else if (i < evals.length - 1) break;
   }
   return n;
-}
-
-// ---------------------------------------------------------------------------
-// Racing yesterday
-// ---------------------------------------------------------------------------
-
-/**
- * How many things you'd done by this time of day, today vs yesterday (`final` = yesterday's total).
- * Null until yesterday has tick times to race against (they're recorded from now on).
- */
-export function pace(e: DayEval, prev: DayEval | undefined, now: number): { you: number; them: number; final: number } | null {
-  if (!prev || prev.dayOff || e.dayOff) return null;
-  const times = prev.log?.doneAt ?? {};
-  if (Object.keys(times).length < 3) return null;
-  const offset = now - startOfDay(e.date);
-  const start = startOfDay(prev.date);
-  const done = prev.items.filter((i) => i.required && i.done);
-  const them = done.filter((i) => times[i.habit.id] != null && times[i.habit.id] - start <= offset).length;
-  return { you: e.completed, them, final: done.length };
 }
 
 // ---------------------------------------------------------------------------
@@ -158,7 +116,7 @@ export function reflectionPrompt(date: DateKey): string {
 }
 
 // ---------------------------------------------------------------------------
-// Reward chest: lock the day in on time and it pays out a random amount of XP
+// Reward chest: wrap the day up and it pays out a random amount of XP
 // ---------------------------------------------------------------------------
 
 export const CHEST_TIERS = [
@@ -184,7 +142,7 @@ export function chestTier(xp: number): ChestTier {
   return [...CHEST_TIERS].reverse().find((t) => xp >= t.xp) ?? CHEST_TIERS[0];
 }
 
-/** Locked in on time, not opened yet, and still inside the logging window. */
+/** Wrapped up, not opened yet, and still recent. */
 export function chestReady(e: DayEval | undefined, today: DateKey): boolean {
-  return !!e && e.onTime && !e.dayOff && e.log?.chest == null && isOpen(e.date, today);
+  return !!e && e.closed && !e.dayOff && e.log?.chest == null && isOpen(e.date, today);
 }

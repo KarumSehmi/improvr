@@ -38,6 +38,11 @@ export interface Habit {
   optional?: boolean;
   /** Stay-clean habits only: slips allowed per Mon–Sun week before it counts as a miss. */
   weeklyLimit?: number;
+  /**
+   * Not a daily job: it only shows up once it's been this many days since you last did it (weigh-ins), and it
+   * never counts against you. Change it with "How often" (Settings → Habits).
+   */
+  remindAfter?: number;
   /** Water and count habits: how many make it done (3 bottles, 10 pages…). */
   target?: number;
   /** Count habits: what you're counting ("pages", "mins"). */
@@ -85,7 +90,7 @@ const ADDED_FLOSS = '2026-10-06';
 
 export const BUILT_IN_HABITS: Habit[] = [
   // Morning
-  { id: 'weigh', label: 'Weighed in', emoji: '⚖️', section: 'morning', kind: 'check', points: 10 },
+  { id: 'weigh', label: 'Weigh in', emoji: '⚖️', section: 'morning', kind: 'check', points: 10, remindAfter: 7 },
   {
     id: 'sleep',
     label: 'Asleep before 1am',
@@ -148,7 +153,6 @@ export const BUILT_IN_HABITS: Habit[] = [
   // Stayed clean
   { id: 'vape', label: 'No nicotine', emoji: '🚭', section: 'clean', kind: 'avoid', points: 25, important: true },
   { id: 'porn', label: 'No porn', emoji: '🔞', section: 'clean', kind: 'avoid', points: 20 },
-  { id: 'alcohol', label: 'No alcohol', emoji: '🍺', section: 'clean', kind: 'avoid', points: 10, weeklyLimit: 1 },
   { id: 'caffeine', label: 'No caffeine after 2pm', emoji: '☕', section: 'clean', kind: 'avoid', points: 10 },
 ];
 
@@ -233,7 +237,8 @@ export const WORKOUTS: { id: WorkoutType; label: string; emoji: string; points: 
 ];
 
 export const BONUS = {
-  loggedOnTime: 10,
+  /** Logging anything at all on a day: showing up is the main thing. */
+  logged: 10,
   perfectDay: 25,
   /** Per craving beaten, up to `urgeCap` a day per habit. */
   urge: 5,
@@ -391,11 +396,50 @@ export function clockMinutes(hhmm: string): number {
 }
 
 /**
- * Did a time hit its target? Asleep strictly before the bedtime (the evening counts as before midnight),
- * up strictly before the wake-up time. The app and the Apple Watch both judge times with this.
+ * Did a time hit its target exactly? Asleep strictly before the bedtime (the evening counts as before midnight),
+ * up strictly before the wake-up time.
  */
 export function timeOnTarget(habitId: string, hhmm: string, targets: { sleep: string; wake: string }): boolean {
-  return habitId === 'sleep' ? nightMinutes(hhmm) < nightMinutes(targets.sleep) : clockMinutes(hhmm) < clockMinutes(targets.wake);
+  return minutesLate(habitId, hhmm, targets) < 0;
+}
+
+/**
+ * Sleep isn't pass or fail. Up to this many minutes late still counts (the streak carries on and it's ticked),
+ * just for less: see `timeCredit`.
+ */
+export const TIME_GRACE = 60;
+/** Credit falls from full on the target to nothing this many minutes late. */
+export const TIME_WINDOW = 120;
+
+/** How many minutes after its target a time was (0 = right on it, negative = early). */
+export function minutesLate(habitId: string, hhmm: string, targets: { sleep: string; wake: string }): number {
+  return habitId === 'sleep' ? nightMinutes(hhmm) - nightMinutes(targets.sleep) : clockMinutes(hhmm) - clockMinutes(targets.wake);
+}
+
+/**
+ * How much a sleep or wake time is worth, 0–1: everything on target, then a bit less for every minute late,
+ * down to nothing two hours late. Rounded to 5%. So 15 minutes late is 90%, half an hour 75%, an hour 50%.
+ */
+export function timeCredit(habitId: string, hhmm: string, targets: { sleep: string; wake: string }): number {
+  const late = minutesLate(habitId, hhmm, targets);
+  if (late < 0) return 1;
+  return Math.max(0, Math.round((1 - late / TIME_WINDOW) * 20) / 20);
+}
+
+/**
+ * Does a sleep or wake time count as done? On target, or up to an hour late (for part of the credit).
+ * The app and the Apple Watch both judge times with this.
+ */
+export function timeCounts(habitId: string, hhmm: string, targets: { sleep: string; wake: string }): boolean {
+  return minutesLate(habitId, hhmm, targets) <= TIME_GRACE;
+}
+
+export type TimeGrade = 'hit' | 'close' | 'late';
+
+/** On target, close (counts, for part of the credit) or late. */
+export function timeGrade(habitId: string, hhmm: string, targets: { sleep: string; wake: string }): TimeGrade {
+  const late = minutesLate(habitId, hhmm, targets);
+  return late < 0 ? 'hit' : late <= TIME_GRACE ? 'close' : 'late';
 }
 
 /**
@@ -448,19 +492,22 @@ export function habitLabel(h: Habit, settings: Settings, date: DateKey): string 
 // ---------------------------------------------------------------------------
 
 export const FEATURES = [
-  { id: 'checkins', emoji: '⚡', label: 'Check-ins', detail: 'Morning, afternoon and evening energy taps, +5 XP each' },
-  { id: 'quest', emoji: '🎲', label: 'Bonus quest', detail: 'One small optional challenge a day, +15 XP' },
-  { id: 'chest', emoji: '🎁', label: 'Reward chest', detail: 'Lock in on time to open a chest of bonus XP' },
-  { id: 'race', emoji: '🏁', label: 'Race yesterday-you', detail: 'How far ahead or behind yesterday you are by now' },
-  { id: 'sos', emoji: '🆘', label: 'Craving SOS', detail: 'The 10-minute craving timer button' },
-  { id: 'budget', emoji: '💳', label: 'Card spending', detail: 'Weekly card update and pace against your limit' },
+  { id: 'sos', emoji: '🆘', label: 'Craving SOS', detail: 'The 10-minute craving timer button', on: true },
+  { id: 'jar', emoji: '🫙', label: 'Reward jar', detail: 'Every nicotine-free day pays you towards a treat', on: true },
+  { id: 'upnext', emoji: '⚡', label: 'Up next', detail: 'The 2–3 things that matter right now, at the top of Today', on: false },
+  { id: 'checkins', emoji: '🔋', label: 'Check-ins', detail: 'Morning, afternoon and evening energy taps, +5 XP each', on: false },
+  { id: 'quest', emoji: '🎲', label: 'Bonus quest', detail: 'One small optional challenge a day, +15 XP', on: false },
+  { id: 'chest', emoji: '🎁', label: 'Reward chest', detail: 'Wrap up the day to open a chest of bonus XP', on: false },
+  { id: 'budget', emoji: '💳', label: 'Card spending', detail: 'Weekly card update and pace against your limit', on: false },
 ] as const;
 
 export type FeatureId = (typeof FEATURES)[number]['id'];
 
-/** Everything's on unless you switch it off. */
+const FEATURE_DEFAULT = Object.fromEntries(FEATURES.map((f) => [f.id, f.on])) as Record<FeatureId, boolean>;
+
+/** Only the essentials are on to start with: switch the rest on in Settings → Today page. */
 export function featureOn(settings: Pick<Settings, 'features'>, id: FeatureId): boolean {
-  return settings.features?.[id] !== false;
+  return settings.features?.[id] ?? FEATURE_DEFAULT[id];
 }
 
 export const DEFAULT_REMINDERS: ReminderSettings = {
@@ -476,7 +523,6 @@ export function defaultSettings(today: string): Settings {
   return {
     name: '',
     startDate: today,
-    fineAmount: 5,
     charity: 'a charity of your choice',
     workoutTarget: 3,
     finTargetMl: 1,

@@ -4,15 +4,17 @@ import { IconChevronRight } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import BudgetCard from '../components/BudgetCard';
 import FinesCard from '../components/FinesCard';
+import JarCard from '../components/JarCard';
 import RecoveryCard from '../components/RecoveryCard';
 import { M, Meta, PanelHead, Tap, Tile, WeekDots } from '../components/ui';
 import { accent } from '../lib/style';
-import { targetOf } from '../lib/actions';
+import { targetOf, weightHistory } from '../lib/actions';
 import { achievements } from '../lib/achievements';
 import { SECTION_BY_ID, clockLabel, featureOn } from '../lib/config';
-import { addDays, fmt, maxKey, relativeDay, weekStart } from '../lib/dates';
-import { completionRate, grade, slipStats, totalSaved, weekStats, type Summary } from '../lib/engine';
+import { addDays, diffDays, fmt, maxKey, relativeDay, weekStart } from '../lib/dates';
+import { completionRate, grade, isOpen, slipStats, totalSaved, weekStats, type Summary } from '../lib/engine';
 import { openHabit, openSos, openStats, useSummary, useToday, useUi } from '../lib/hooks';
+import { jarState, pounds } from '../lib/jar';
 import { insights } from '../lib/insights';
 import { formatDuration, nightOf, typicalTime } from '../lib/sleep';
 import { SCORE_COLORS } from '../lib/scoreColors';
@@ -315,6 +317,66 @@ function BodyCard({ summary }: { summary: Summary }) {
   );
 }
 
+/** Your weight over time, from the weigh-ins where you typed a number. */
+function WeightCard() {
+  const days = useApp((s) => s.days);
+  const today = useToday();
+  const all = weightHistory(days);
+  const latest = all.at(-1);
+  if (!latest) return null;
+  const ago = diffDays(today, latest.date);
+  const monthAgo = [...all].reverse().find((w) => w.date <= addDays(today, -28));
+  const change = monthAgo ? Math.round((latest.kg - monthAgo.kg) * 10) / 10 : null;
+  const recent = all.filter((w) => w.date >= addDays(today, -180));
+  const lo = Math.floor(Math.min(...recent.map((w) => w.kg)) - 1);
+  const hi = Math.ceil(Math.max(...recent.map((w) => w.kg)) + 1);
+  return (
+    <Card p="md">
+      <PanelHead
+        emoji="⚖️"
+        color="grape"
+        title="Weight"
+        sub={`Last weighed ${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}`}
+        right={
+          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+            <Text fw={900} fz={26} lh={1} className="num">
+              {latest.kg}
+              <Text span fz={14} c="dimmed" fw={700}>
+                {' '}
+                kg
+              </Text>
+            </Text>
+            {change != null && change !== 0 && (
+              <Text size="xs" c="dimmed" fw={650}>
+                {change > 0 ? '+' : '−'}
+                {Math.abs(change)} kg in a month
+              </Text>
+            )}
+          </div>
+        }
+      />
+      {recent.length >= 3 && (
+        <AreaChart
+          mt="md"
+          h={150}
+          data={recent.map((w) => ({ label: fmt(w.date, 'D MMM'), kg: w.kg }))}
+          dataKey="label"
+          series={[{ name: 'kg', label: 'Weight', color: 'grape.5' }]}
+          curveType="monotone"
+          strokeWidth={2.5}
+          fillOpacity={0.12}
+          withDots={recent.length < 20}
+          gridAxis="x"
+          tickLine="none"
+          strokeDasharray="0"
+          yAxisProps={{ domain: [lo, hi], width: 30, allowDecimals: false, tickFormatter: (v: number) => String(v) }}
+          valueFormatter={(v) => `${v} kg`}
+        />
+      )}
+    </Card>
+  );
+}
+
 function NotesCard({ summary }: { summary: Summary }) {
   const today = useToday();
   const notes = summary.evals.filter((e) => e.log?.note?.trim()).slice(-15).reverse();
@@ -389,10 +451,12 @@ export default function ProgressPage() {
   const { level, totalXp, logStreak, evals, settings } = summary;
   const today = useToday();
   const perfectDays = evals.filter((e) => e.perfect).length;
-  const scored = evals.filter((e) => e.pct != null && e.closed);
+  const scored = evals.filter((e) => e.pct != null && e.logged && !e.dayOff && !isOpen(e.date, today));
   const avg = scored.length ? Math.round(scored.reduce((s, e) => s + (e.pct ?? 0), 0) / scored.length) : 0;
   const vape = summary.habits.some((h) => h.id === 'vape') ? (summary.habitStreaks.vape ?? { current: 0, best: 0 }) : null;
   const tab = useUi((s) => s.progressTab);
+  const days = useApp((s) => s.days);
+  const jar = settings.jar && featureOn(settings, 'jar') ? jarState(settings.jar, days, today) : null;
   const setTab = (t: string) => useUi.setState({ progressTab: t });
 
   return (
@@ -444,10 +508,14 @@ export default function ProgressPage() {
             ) : (
               <StatTile emoji="🏆" color="yellow" value={perfectDays} label="Perfect days" />
             )}
-            <StatTile emoji="📊" color="violet" value={`${avg}%`} label="Average score" sub={`${scored.length} days locked in`} />
-            <StatTile emoji="💪" color="lime" value={summary.trainingStreak.current} label="Weeks hitting gym target" sub={`best ${summary.trainingStreak.best}`} />
+            <StatTile emoji="📊" color="violet" value={`${avg}%`} label="Average score" sub={`over ${scored.length} days logged`} />
+            {settings.workoutTarget > 0 && <StatTile emoji="💪" color="lime" value={summary.trainingStreak.current} label="Weeks hitting gym target" sub={`best ${summary.trainingStreak.best}`} />}
             {vape && <StatTile emoji="🏆" color="yellow" value={perfectDays} label="Perfect days" />}
-            <StatTile emoji="💷" color={summary.owed ? 'red' : 'teal'} value={`£${summary.fineTotal}`} label="Total fines" sub={summary.owed ? `£${summary.owed} still owed` : 'all paid up'} />
+            {jar && settings.jar ? (
+              <StatTile emoji="🫙" color="yellow" value={pounds(jar.total)} label="In your reward jar" sub={`towards ${settings.jar.goal}`} onClick={() => useUi.setState({ jarOpen: true })} />
+            ) : (
+              summary.fineTotal > 0 && <StatTile emoji="💷" color={summary.owed ? 'red' : 'teal'} value={`£${summary.fineTotal}`} label="Total fines" sub={summary.owed ? `£${summary.owed} still owed` : 'all paid up'} />
+            )}
           </SimpleGrid>
           <InsightsCard summary={summary} />
           <WeekCard summary={summary} />
@@ -470,6 +538,7 @@ export default function ProgressPage() {
         <Stack gap={14}>
           <TrendCard summary={summary} />
           <ScoreHeatmap summary={summary} />
+          <WeightCard />
           <BodyCard summary={summary} />
           <NotesCard summary={summary} />
         </Stack>
@@ -485,6 +554,7 @@ export default function ProgressPage() {
               </Text>
             </Card>
           )}
+          {featureOn(settings, 'jar') && summary.habits.some((h) => h.id === 'vape') && <JarCard />}
           <SavingsCard summary={summary} />
           <FinesCard />
         </Stack>

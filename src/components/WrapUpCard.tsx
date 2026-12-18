@@ -1,15 +1,14 @@
 import { Button, Card, Collapse, Group, List, Stack, Text, Textarea, UnstyledButton } from '@mantine/core';
 import { useDebouncedCallback } from '@mantine/hooks';
 import { modals } from '@mantine/modals';
-import { IconBeach, IconLock, IconPlayerPlayFilled } from '@tabler/icons-react';
-import dayjs from 'dayjs';
+import { IconBeach, IconCheck, IconPlayerPlayFilled } from '@tabler/icons-react';
 import { motion } from 'motion/react';
 import { useState } from 'react';
-import { BONUS, MOODS, featureOn } from '../lib/config';
-import { fmt, formatCountdown, logDeadline, relativeDay, type DateKey } from '../lib/dates';
+import { MOODS, featureOn } from '../lib/config';
+import { fmt, relativeDay, type DateKey } from '../lib/dates';
 import { dayOffUsedInWeek, isOpen, type DayEval } from '../lib/engine';
-import { useNow, useToday, useUi } from '../lib/hooks';
-import { lockDay } from '../lib/lock';
+import { useToday, useUi } from '../lib/hooks';
+import { wrapUpDay } from '../lib/lock';
 import { chestReady, chestTier, reflectionPrompt } from '../lib/moments';
 import { updateDay, useApp } from '../lib/store';
 import { PanelHead, Tap } from './ui';
@@ -74,68 +73,46 @@ export function NoteField({ date, note, autoFocus }: { date: DateKey; note: stri
 
 function takeDayOff(date: DateKey, label: string) {
   modals.openConfirmModal({
-    title: `Use your day off for ${label}?`,
+    title: `Take ${label} off?`,
     children: (
       <Stack gap={6}>
-        <Text size="sm">You get one per week (Mon–Sun). On a day off:</Text>
+        <Text size="sm">One a week (Mon–Sun). On a day off:</Text>
         <List size="sm" spacing={2}>
           <List.Item>Streaks are frozen — nothing breaks, nothing counts against you</List.Item>
-          <List.Item>It counts as logged, so no fine</List.Item>
           <List.Item>Chores just carry over to tomorrow</List.Item>
-          <List.Item>Anything you do tick still earns XP (and slips still count)</List.Item>
+          <List.Item>Anything you do tick still earns XP</List.Item>
         </List>
+        <Text size="xs" c="dimmed">
+          Need longer? Settings → Take a break pauses everything for as long as you need.
+        </Text>
       </Stack>
     ),
     labels: { confirm: 'Take the day off', cancel: 'Cancel' },
     onConfirm: () =>
       updateDay(date, (l) => {
         l.dayOff = true;
-        l.closedAt ??= Date.now();
       }),
   });
 }
 
 /**
- * The end of the day: how it went, a note to tomorrow-you, and locking it in.
- * `early`: before the evening it's one compact line — wrapping up is for later.
+ * The end of the day, all optional: how it went (one tap), a note to tomorrow-you, and "done for today".
+ * Nothing needs locking in: everything you tick saves itself.
  */
-export default function WrapUpCard({ date, evaluation: e, early }: { date: DateKey; evaluation: DayEval; early?: boolean }) {
-  const now = useNow();
+export default function WrapUpCard({ date, evaluation: e }: { date: DateKey; evaluation: DayEval }) {
   const today = useToday();
   const settings = useApp((s) => s.settings);
   const days = useApp((s) => s.days);
   const [unfolded, setUnfolded] = useState(false);
   const open = isOpen(date, today);
-  const deadline = logDeadline(date);
   const usedOn = dayOffUsedInWeek(days, date);
   const label = relativeDay(date, today).toLowerCase();
-  const fine = `£${settings.fineAmount}`;
-  const deadlineText = dayjs(deadline).subtract(1, 'minute').format('ddd HH:mm');
   const note = e.log?.note ?? '';
   const mood = e.log?.mood;
   const left = e.items.filter((i) => i.required && !i.done && !i.missed && !i.skipped).length;
   const chestOn = featureOn(settings, 'chest');
 
-  const dayOffLink = !e.dayOff && open && (
-    <UnstyledButton onClick={() => !usedOn && takeDayOff(date, label)} disabled={!!usedOn} style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: usedOn ? 0.5 : 1 }}>
-      <IconBeach size={15} color="var(--mantine-color-blue-4)" />
-      <Text size="xs" fw={750} c="var(--info)">
-        {usedOn ? `Day off used this week (${fmt(usedOn, 'ddd')})` : 'Take your day off instead (1 a week)'}
-      </Text>
-    </UnstyledButton>
-  );
-
-  const reflect = (
-    <Stack gap="sm" mt="sm">
-      <div>
-        <Text size="sm" fw={700} mb={6}>
-          How was {date === today ? 'today' : 'the day'}?
-        </Text>
-        <MoodPicker date={date} mood={mood} />
-      </div>
-      <NoteField date={date} note={note} />
-    </Stack>
-  );
+  if (e.paused) return null;
 
   if (e.dayOff) {
     return (
@@ -144,7 +121,7 @@ export default function WrapUpCard({ date, evaluation: e, early }: { date: DateK
           emoji="🏖️"
           color="blue"
           title="Day off"
-          sub="Streaks frozen. Counts as logged. Back at it tomorrow."
+          sub="Streaks frozen, nothing counts against you. Back at it tomorrow."
           right={
             open && (
               <Button variant="default" size="compact-sm" onClick={() => updateDay(date, (l) => void (l.dayOff = false))}>
@@ -157,106 +134,68 @@ export default function WrapUpCard({ date, evaluation: e, early }: { date: DateK
     );
   }
 
-  if (e.closed) {
-    const chest = e.log?.chest;
-    return (
-      <Card id="lock-card" p="sm" px="md" style={{ borderColor: `color-mix(in srgb, var(--mantine-color-${e.onTime ? 'teal' : 'red'}-5) 40%, transparent)` }}>
-        <PanelHead
-          emoji={e.onTime ? '✅' : '⚠️'}
-          color={e.onTime ? 'teal' : 'red'}
-          title={e.onTime ? `Locked in ${label}` : 'Logged late'}
-          sub={e.onTime ? `at ${dayjs(e.log?.closedAt ?? 0).format('HH:mm ddd')} · edit until ${deadlineText}` : `After the deadline — ${fine} to ${settings.charity}.`}
-          right={
-            <UnstyledButton onClick={() => setUnfolded(!unfolded)}>
-              <Text size="xs" fw={750} c="dimmed">
-                {unfolded ? 'Hide' : mood || note ? 'Your note' : 'Reflect'}
-              </Text>
-            </UnstyledButton>
-          }
-        />
-        {chestOn && chestReady(e, today) && (
-          <Button mt="sm" fullWidth variant="gradient" gradient={e.perfect ? { from: 'yellow', to: 'orange' } : undefined} onClick={() => useUi.setState({ chestDate: date })}>
-            🎁 Open your {e.perfect ? 'golden ' : ''}reward chest
-          </Button>
-        )}
-        {chest != null && (
-          <Text size="sm" fw={750} mt="xs" c="var(--xp)">
-            🎁 Chest: +{chest} XP ({chestTier(chest).label})
-          </Text>
-        )}
-        <Collapse expanded={unfolded}>{reflect}</Collapse>
-        {dayOffLink && <div style={{ marginTop: 10 }}>{dayOffLink}</div>}
-      </Card>
-    );
-  }
-
-  if (!open) {
-    return (
-      <Card id="lock-card" p="sm" px="md" style={{ borderColor: 'color-mix(in srgb, var(--mantine-color-red-6) 45%, transparent)' }}>
-        <PanelHead emoji="⏰" color="red" title="Deadline missed" sub={`This day wasn't locked in on time — ${fine} to ${settings.charity}. You can still fill it in for your history.`} />
-        {reflect}
-        <Button mt="md" fullWidth variant="light" color="red" leftSection={<IconLock size={16} />} onClick={() => lockDay(date, e, open)}>
-          Log it anyway (fine stands)
-        </Button>
-      </Card>
-    );
-  }
-
-  if (early) {
-    const expanded = unfolded || !!note || !!mood;
-    return (
-      <Card id="lock-card" p="sm" px="md" style={accent('indigo')}>
-        <PanelHead
-          emoji="🌙"
-          color="indigo"
-          title="Wrap up tonight"
-          sub={`Lock in by ${deadlineText}${chestOn ? ' · +10 XP & a chest 🎁' : ` · +${BONUS.loggedOnTime} XP`}`}
-          right={
-            <Tap onClick={() => lockDay(date, e, open)} className="chip" style={{ color: 'var(--accent-text)', background: 'var(--accent-soft)', fontWeight: 800 }}>
-              Lock in
-            </Tap>
-          }
-        />
-        <Collapse expanded={expanded}>{reflect}</Collapse>
-        <Group justify="space-between" mt={10}>
-          {!expanded ? (
-            <UnstyledButton onClick={() => setUnfolded(true)}>
-              <Text size="xs" fw={750} c="dimmed">
-                ✍️ Write tonight's note now
-              </Text>
-            </UnstyledButton>
-          ) : (
-            <span />
-          )}
-          {dayOffLink}
-        </Group>
-      </Card>
-    );
-  }
-
+  const chest = e.log?.chest;
+  const expanded = unfolded || !!mood || !!note;
   return (
-    <Card id="lock-card" p="md" className="hero" style={accent('indigo')}>
+    <Card id="lock-card" p="sm" px="md" style={accent('indigo')}>
       <PanelHead
-        emoji="🌙"
-        color="indigo"
-        title={`Wrap up ${label}`}
-        sub={date === today ? `Lock in before bed · deadline ${deadlineText}` : `${formatCountdown(deadline - now)} left to lock in · then it's ${fine} to charity`}
+        emoji={e.closed ? '✅' : '🌙'}
+        color={e.closed ? 'teal' : 'indigo'}
+        title={e.closed ? `Done for ${label}` : `How was ${label}?`}
+        sub={e.closed ? 'Rest well. Anything else you remember still saves.' : 'Optional · one tap'}
+        right={
+          !e.closed &&
+          e.logged && (
+            <Tap onClick={() => wrapUpDay(date, e)} className="chip" style={{ color: 'var(--accent-text)', background: 'var(--accent-soft)', fontWeight: 800 }}>
+              <IconCheck size={14} stroke={3} /> Done
+            </Tap>
+          )
+        }
       />
-      {reflect}
-      <Stack gap={10} mt="md">
-        {left > 0 && (
-          <Button size="md" variant="default" leftSection={<IconPlayerPlayFilled size={14} />} onClick={() => useUi.setState({ wrapDate: date })} fullWidth>
-            Go through the {left} left, one at a time
-          </Button>
-        )}
-        <Button size="lg" variant="gradient" leftSection={<IconLock size={18} />} fullWidth onClick={() => lockDay(date, e, open)}>
-          Lock in {label}
+      <div style={{ marginTop: 10 }}>
+        <MoodPicker date={date} mood={mood} />
+      </div>
+      <Collapse expanded={expanded}>
+        <div style={{ marginTop: 10 }}>
+          <NoteField date={date} note={note} />
+        </div>
+      </Collapse>
+      {chestOn && chestReady(e, today) && (
+        <Button mt="sm" fullWidth variant="gradient" gradient={e.perfect ? { from: 'yellow', to: 'orange' } : undefined} onClick={() => useUi.setState({ chestDate: date })}>
+          🎁 Open your {e.perfect ? 'golden ' : ''}reward chest
         </Button>
-        <Text size="xs" c="dimmed" ta="center">
-          On time = +{BONUS.loggedOnTime} XP{chestOn ? ' and a reward chest 🎁' : ''}
+      )}
+      {chest != null && (
+        <Text size="sm" fw={750} mt="xs" c="var(--xp)">
+          🎁 Chest: +{chest} XP ({chestTier(chest).label})
         </Text>
-        <Group justify="center">{dayOffLink}</Group>
-      </Stack>
+      )}
+      <Group justify="space-between" mt={10} gap={8}>
+        {!expanded ? (
+          <UnstyledButton onClick={() => setUnfolded(true)}>
+            <Text size="xs" fw={750} c="dimmed">
+              ✍️ Note to tomorrow-you
+            </Text>
+          </UnstyledButton>
+        ) : left > 0 && open ? (
+          <UnstyledButton onClick={() => useUi.setState({ wrapDate: date })} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <IconPlayerPlayFilled size={11} color="var(--text-3)" />
+            <Text size="xs" fw={750} c="dimmed">
+              Go through the {left} left
+            </Text>
+          </UnstyledButton>
+        ) : (
+          <span />
+        )}
+        {open && (
+          <UnstyledButton onClick={() => !usedOn && takeDayOff(date, label)} disabled={!!usedOn} style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: usedOn ? 0.5 : 1 }}>
+            <IconBeach size={15} color="var(--mantine-color-blue-4)" />
+            <Text size="xs" fw={750} c="var(--info)">
+              {usedOn ? `Day off used (${fmt(usedOn, 'ddd')})` : 'Day off'}
+            </Text>
+          </UnstyledButton>
+        )}
+      </Group>
     </Card>
   );
 }

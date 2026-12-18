@@ -47,10 +47,10 @@ function memoSummary(today: DateKey, days: AppData['days'], payments: AppData['p
   return cache.value;
 }
 
-/** The day to log right now: today, or yesterday when it's past midnight and yesterday isn't locked in yet. */
+/** The day to log right now: today, or yesterday when you're still up past midnight (unless you said you were done with it). */
 export function logDate(now: number, summary: Summary): DateKey {
-  const yesterday = addDays(summary.today, -1);
-  return new Date(now).getHours() < 4 && summary.openUnlogged.includes(yesterday) ? yesterday : summary.today;
+  const yesterday = summary.evalByDate[addDays(summary.today, -1)];
+  return new Date(now).getHours() < 4 && yesterday && !yesterday.closed && !yesterday.paused ? yesterday.date : summary.today;
 }
 
 export function useSummary(): Summary {
@@ -116,6 +116,8 @@ interface UiState {
   todoEdit: ({ id?: string } & Partial<Pick<Todo, 'title' | 'date' | 'time' | 'repeat' | 'important' | 'list'>>) | null;
   /** Update card spending. */
   cardOpen: boolean;
+  /** The reward jar's sheet. */
+  jarOpen: boolean;
   /** Progress page tab. */
   progressTab: string;
   /** Plan page tab. */
@@ -140,6 +142,7 @@ export const useUi = create<UiState>()(() => ({
   addHabit: false,
   todoEdit: null,
   cardOpen: false,
+  jarOpen: false,
   progressTab: 'overview',
   planTab: 'tasks',
   hideDone: remembered('hideDone', false),

@@ -6,7 +6,7 @@
 import { notifications } from '@mantine/notifications';
 import { floatXp, notifyUndo } from './feedback';
 import { burst, fireworks, pop } from './celebrate';
-import { BONUS, CHECKINS, WATER_TARGET, WORKOUTS, allHabits, sleepTargets, timeOnTarget, type CheckinId, type ChoreSchedule, type Habit, type HabitEdit } from './config';
+import { BONUS, CHECKINS, WATER_TARGET, WORKOUTS, allHabits, sleepTargets, timeCounts, timeCredit, type CheckinId, type ChoreSchedule, type Habit, type HabitEdit } from './config';
 import { logUrge } from './cravings';
 import { sound } from './sound';
 import type { DayLog, Settings, Todo, WorkoutType } from './types';
@@ -68,6 +68,29 @@ export function setDone(date: DateKey, h: Habit, done: boolean, e?: At) {
   }
 }
 
+/** Weigh in, with the number if you want to keep track of it (kg, to one decimal). */
+export function logWeight(date: DateKey, kg: number | null, e?: At) {
+  const { days, settings } = useApp.getState();
+  const before = days[date]?.done?.weigh === true;
+  updateDay(date, (l) => {
+    if (kg != null && kg > 0) l.weight = Math.round(kg * 10) / 10;
+    l.done = { ...l.done, weigh: true };
+    if (l.missed) delete l.missed.weigh;
+  });
+  if (!before) {
+    pop(e);
+    floatXp(e, `+${allHabits(settings).find((h) => h.id === 'weigh')?.points ?? 10}`);
+  }
+}
+
+/** Your weights over time, oldest first. */
+export function weightHistory(days: Record<DateKey, DayLog>): { date: DateKey; kg: number }[] {
+  return Object.keys(days)
+    .filter((d) => (days[d].weight ?? 0) > 0)
+    .sort()
+    .map((d) => ({ date: d, kg: days[d].weight! }));
+}
+
 /** Water and count habits: one more (or one fewer). Returns the new amount. */
 export function bump(date: DateKey, h: Habit, delta: number, e?: At): number {
   const log = useApp.getState().days[date];
@@ -86,8 +109,9 @@ export function bump(date: DateKey, h: Habit, delta: number, e?: At): number {
 }
 
 /**
- * Stay-clean answer: clean, slipped, or back to unanswered. A slip that costs a charity fine says so
- * straight away; returns what it cost (0 = free), so callers only add their own message when it's free.
+ * Stay-clean answer: clean, slipped, or back to unanswered. A slip that costs a charity fine (only if you
+ * put one on the habit) says so straight away; returns what it cost (0 = free), so callers only add their
+ * own message when it's free.
  */
 export function answerClean(date: DateKey, h: Habit, value: 'clean' | 'slip' | null, e?: At): number {
   const before = useApp.getState().days[date]?.avoid?.[h.id];
@@ -109,10 +133,31 @@ export function answerClean(date: DateKey, h: Habit, value: 'clean' | 'slip' | n
       color: 'red',
       autoClose: 8000,
       title: `💷 £${cost} to ${settings.charity}`,
-      message: `That's the deal for every ${slipWord(h)} slip. Donate it, then tap "I've paid" under Progress → Money. Tomorrow is a fresh start.`,
+      message: `That's the deal you set for every ${slipWord(h)} slip. Donate it, then tap "I've paid" under Progress → Money. Tomorrow is a fresh start.`,
     });
   }
   return cost;
+}
+
+/** Every day you've answered "clean" on a stay-clean habit. */
+export function cleanDays(habitId: string): number {
+  return Object.values(useApp.getState().days).filter((l) => l.avoid?.[habitId] === 'clean').length;
+}
+
+/** What to say after an honest slip: kind, and about what's still yours. */
+export function slipMessage(h: Habit, cleanBefore: number): { title: string; message: string } {
+  if (h.id === 'vape') {
+    return {
+      title: 'Logged. Thanks for being honest.',
+      message: cleanBefore
+        ? `One slip doesn't undo ${cleanBefore} nicotine-free day${cleanBefore === 1 ? '' : 's'}, and nothing comes out of your jar. Tomorrow's a fresh start.`
+        : "Nothing comes out of your jar. Cravings get weaker every day you don't. Tomorrow's a fresh start.",
+    };
+  }
+  return {
+    title: 'Logged. Honesty beats streaks.',
+    message: cleanBefore ? `It doesn't undo the ${cleanBefore} clean day${cleanBefore === 1 ? '' : 's'} before it. Tomorrow's a fresh start.` : "Tomorrow's a fresh start.",
+  };
 }
 
 /** "nicotine" from "No nicotine" — what a stay-clean habit is keeping you off. */
@@ -139,25 +184,29 @@ export function beatUrge(date: DateKey, h: Habit, e?: At) {
   notifications.show({ color: 'teal', title: `💪 Urge beaten${before ? ` (${before + 1} today)` : ''}`, message: 'Cravings peak and pass in about 10 minutes. Ride it out.' });
 }
 
-/** Sleep / wake from the time you give (null = back to unanswered): on target or not by that day's targets. Mutates `l`. */
+/**
+ * Sleep / wake from the time you give (null = back to unanswered). It counts as done on target or up to an hour
+ * late (for less credit), by that day's targets. Mutates `l`.
+ */
 export function applyTime(l: DayLog, h: Habit, time: string | null, settings: Settings, date: DateKey) {
   const times = { ...l.times };
   if (time) times[h.id] = time;
   else delete times[h.id];
   l.times = times;
-  l.done = { ...l.done, [h.id]: time ? timeOnTarget(h.id, time, sleepTargets(settings, date)) : undefined } as Record<string, boolean>;
+  l.done = { ...l.done, [h.id]: time ? timeCounts(h.id, time, sleepTargets(settings, date)) : undefined } as Record<string, boolean>;
   if (l.missed?.[h.id]) delete l.missed[h.id];
 }
 
-/** Log when you fell asleep or got up, or null to clear it. Returns whether it hit the target. */
+/** Log when you fell asleep or got up, or null to clear it. Returns whether it counts (on target, or close). */
 export function logTime(date: DateKey, h: Habit, time: string | null, e?: At): boolean {
-  const { settings, days } = useApp.getState();
-  const before = days[date]?.done?.[h.id] === true;
+  const { settings } = useApp.getState();
   updateDay(date, (l) => applyTime(l, h, time, settings, date));
   const ok = useApp.getState().days[date]?.done?.[h.id] === true;
-  if (ok && !before) {
+  // Every bit earlier counts: the XP is the share of the points this time earns.
+  const xp = time ? Math.round(h.points * timeCredit(h.id, time, sleepTargets(settings, date))) : 0;
+  if (xp > 0) {
     pop(e);
-    floatXp(e, `+${h.points}`);
+    floatXp(e, `+${xp}`);
   }
   return ok;
 }
@@ -348,10 +397,10 @@ export function deleteTodo(todo: Todo) {
 // ---------------------------------------------------------------------------
 
 /** How often a habit is due from today on (earlier days keep the old rule). 1 = every day. */
-export function setFrequency(habitId: string, every: number) {
+export function setFrequency(habitId: string, every: number, current?: number) {
   const { settings } = useApp.getState();
   const today = dateKey();
-  if (every < 1 || everyOn(settings, habitId, today) === every) return;
+  if (every < 1 || (current ?? everyOn(settings, habitId, today)) === every) return;
   const periods = (settings.frequency?.[habitId] ?? []).filter((p) => p.from < today);
   updateSettings({ frequency: { ...settings.frequency, [habitId]: [...periods, { from: today, every }] } });
 }
@@ -428,6 +477,22 @@ export function addHabit(habit: Omit<Habit, 'id' | 'since'>): Habit {
 export function deleteHabit(id: string) {
   const { settings } = useApp.getState();
   updateSettings({ customHabits: (settings.customHabits ?? []).filter((c) => c.id !== id) });
+}
+
+// ---------------------------------------------------------------------------
+// Breaks: for when life gets heavy. Nothing's due, nothing counts, streaks pause.
+// ---------------------------------------------------------------------------
+
+/** Take a break from today, for as long as you need. */
+export function startBreak(today: DateKey) {
+  const breaks = (useApp.getState().settings.breaks ?? []).filter((b) => b.to != null);
+  updateSettings({ breaks: [...breaks, { from: today, to: null }] });
+}
+
+/** Back from a break: it ends yesterday, so today counts again (one started today is just taken back). */
+export function endBreak(today: DateKey) {
+  const breaks = (useApp.getState().settings.breaks ?? []).flatMap((b) => (b.to != null ? [b] : b.from >= today ? [] : [{ ...b, to: addDays(today, -1) }]));
+  updateSettings({ breaks });
 }
 
 // ---------------------------------------------------------------------------

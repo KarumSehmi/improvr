@@ -13,7 +13,7 @@ import { accent } from '../lib/style';
 const TONE = { info: 'violet', warn: 'orange', good: 'teal' } as const;
 
 /** What matters right now, with one tap to do it. */
-export default function UpNextCard({ date, evaluation, summary, onLock }: { date: DateKey; evaluation: DayEval; summary: Summary; onLock: () => void }) {
+export default function UpNextCard({ date, evaluation, summary }: { date: DateKey; evaluation: DayEval; summary: Summary }) {
   const now = useNow();
   const events = useApp((s) => s.events);
   const birthdays = useApp((s) => s.birthdays);
@@ -28,7 +28,6 @@ export default function UpNextCard({ date, evaluation, summary, onLock }: { date
     if (!a) return;
     if (a.kind === 'tick') tickAll(date, summary.habits.filter((h) => a.habitIds.includes(h.id)), e);
     if (a.kind === 'water') addWater(date);
-    if (a.kind === 'lock') onLock();
     if (a.kind === 'chest') useUi.setState({ chestDate: date });
     if (a.kind === 'scroll') scrollToAndFlash(a.target);
     if (a.kind === 'workout') logWorkout(date, a.workout, e);

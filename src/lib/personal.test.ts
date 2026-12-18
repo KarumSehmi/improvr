@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSettings } from './config';
 import { summarize } from './engine';
-import { drinkNights, savedBetween, weekExtras } from './personal';
+import { savedBetween, weekExtras } from './personal';
 import { recovery } from './recovery';
 import { suggestions } from './smart';
 import type { AppData, DayLog } from './types';
@@ -37,32 +37,12 @@ describe('nicotine recovery timeline', () => {
   });
 });
 
-describe('drinking nights', () => {
-  const clean: DayLog = { avoid: { alcohol: 'clean' } };
-  const week = { '2026-09-21': clean, '2026-09-22': clean, '2026-09-24': clean };
-
-  it("on a Friday evening, says if tonight's allowed", () => {
-    const left = ideas({ ...week, '2026-09-23': clean }, '2026-09-25', 19).find((s) => s.id === 'drinks');
-    expect(left?.title).toBe('1 drinking night left this week');
-    expect(left?.detail).toContain('bed by 2am');
-
-    const used = ideas({ ...week, '2026-09-23': { avoid: { alcohol: 'slip' } } }, '2026-09-25', 19).find((s) => s.id === 'drinks');
-    expect(used).toMatchObject({ title: 'Drinking night used (Wed)', tone: 'warn' });
-  });
-
-  it("stays quiet once tonight's answered, and on nights you don't go out", () => {
-    expect(ideas({ ...week, '2026-09-25': clean }, '2026-09-25', 19).some((s) => s.id === 'drinks')).toBe(false);
-    expect(ideas(week, '2026-09-22', 19).some((s) => s.id === 'drinks')).toBe(false);
-  });
-
-  it('learns the other nights you usually drink', () => {
-    const days: Record<string, DayLog> = { '2026-09-22': { avoid: { alcohol: 'slip' } }, '2026-09-29': { avoid: { alcohol: 'slip' } } };
-    expect([...drinkNights(summarize(data(days), '2026-10-04'))].sort()).toEqual([2, 5, 6]);
-  });
-
-  it('the morning after: water first', () => {
-    const s = ideas({ '2026-09-25': { avoid: { alcohol: 'slip' } } }, '2026-09-26', 10).find((x) => x.id === 'after');
-    expect(s?.action).toMatchObject({ kind: 'water' });
+describe('no more alcohol rules', () => {
+  it('there is no alcohol habit, and nothing on a Friday night about drinking', () => {
+    expect(summarize(data({}), '2026-09-25').habits.some((h) => h.id === 'alcohol')).toBe(false);
+    const all = ideas({ '2026-09-24': { avoid: { alcohol: 'slip' } } }, '2026-09-25', 19).map((s) => s.id);
+    expect(all).not.toContain('drinks');
+    expect(all).not.toContain('after');
   });
 });
 
@@ -75,7 +55,7 @@ describe('Monday football', () => {
 });
 
 describe('your week in review', () => {
-  it('adds up nicotine, drinking nights and sleep', () => {
+  it('adds up nicotine and sleep', () => {
     const days: Record<string, DayLog> = {
       '2026-09-21': { avoid: { vape: 'clean', alcohol: 'clean' }, urges: { vape: 2 }, sleepAuto: { asleep: '00:30', awake: '08:30', at: 0 } },
       '2026-09-22': { avoid: { vape: 'clean' }, urges: { vape: 1 }, sleepAuto: { asleep: '23:30', awake: '08:00', at: 0 } },
@@ -83,7 +63,7 @@ describe('your week in review', () => {
     };
     const x = weekExtras(summarize(data(days), '2026-09-28'), '2026-09-21');
     expect(x.nicotine).toEqual({ clean: 2, slips: 1, urges: 3 });
-    expect(x.drinks).toEqual({ nights: ['2026-09-26'], limit: 1 });
+    expect(x).not.toHaveProperty('drinks');
     expect(x.sleep).toEqual({ asleep: '00:00', awake: '08:15', mins: 495, nights: 2 });
   });
 });

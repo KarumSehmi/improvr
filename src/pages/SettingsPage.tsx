@@ -10,12 +10,13 @@ import RemindersCard from '../components/RemindersCard';
 import SleepSyncCard from '../components/SleepSyncCard';
 import { Sheet, Tap } from '../components/ui';
 import { accent } from '../lib/style';
-import { editHabit, slipWord } from '../lib/actions';
+import { editHabit, endBreak, slipWord, startBreak } from '../lib/actions';
 import { budgetSettings } from '../lib/budget';
 import { pop } from '../lib/celebrate';
 import { FEATURES, SECTIONS, WEEKDAYS, caffeineCutoff, clockLabel, easyDays, featureOn, sectionHour, weekdayTargets, weekendTargets } from '../lib/config';
-import { dateKey } from '../lib/dates';
-import { slipFineRules } from '../lib/engine';
+import { dateKey, fmt } from '../lib/dates';
+import { currentBreak, slipFineRules } from '../lib/engine';
+import { jarState, pounds } from '../lib/jar';
 import { goTo, setHideDone, useSummary, useUi } from '../lib/hooks';
 import { getData, importData, updateSettings, useApp } from '../lib/store';
 import type { AppData } from '../lib/types';
@@ -174,9 +175,10 @@ function FinesSettings() {
   return (
     <Stack gap="md">
       <Text size="sm" c="dimmed">
-        Lock each day in by midnight the next day, or it's a fine to charity. Stay-clean habits can carry a fine for every slip too.
+        {slipRules.length
+          ? "You've chosen a charity fine for these slips. Change or remove it under Habits."
+          : "Off. There's nothing to lose by missing a day. If you ever want the extra push, you can put a charity fine on a stay-clean habit's slips under Habits."}
       </Text>
-      <NumberInput label="Fine per day not locked in" prefix="£" min={1} value={settings.fineAmount} onChange={(v) => Number(v) > 0 && updateSettings({ fineAmount: Number(v) })} />
       {slipRules.map(({ habit, amount }) => (
         <Text key={habit.id} size="sm">
           {habit.emoji} <b>£{amount}</b> for every {slipWord(habit)} slip{' '}
@@ -185,11 +187,51 @@ function FinesSettings() {
           </Text>
         </Text>
       ))}
-      <TextInput label="Charity" defaultValue={settings.charity} onBlur={(e) => updateSettings({ charity: e.currentTarget.value.trim() || 'a charity of your choice' })} />
-      <TextInput label="Donation link" description="Makes paying a fine one tap" placeholder="https://…" defaultValue={settings.donateUrl ?? ''} onBlur={(e) => updateSettings({ donateUrl: e.currentTarget.value.trim() || undefined })} />
+      {(slipRules.length > 0 || owed > 0) && (
+        <>
+          <TextInput label="Charity" defaultValue={settings.charity} onBlur={(e) => updateSettings({ charity: e.currentTarget.value.trim() || 'a charity of your choice' })} />
+          <TextInput label="Donation link" description="Makes paying a fine one tap" placeholder="https://…" defaultValue={settings.donateUrl ?? ''} onBlur={(e) => updateSettings({ donateUrl: e.currentTarget.value.trim() || undefined })} />
+        </>
+      )}
       <Button variant={owed ? 'filled' : 'light'} color={owed ? 'red' : 'violet'} onClick={() => goTo('progress', { progressTab: 'money' })}>
-        {owed ? `Pay the £${owed} you owe` : 'See fines and payments'}
+        {owed ? `Pay the £${owed} you owe` : 'See what you have donated'}
       </Button>
+    </Stack>
+  );
+}
+
+/** Pause everything for a while: nothing counts while you're away, and jobs don't pile up. */
+function BreakSettings() {
+  const settings = useApp((s) => s.settings);
+  const today = dateKey();
+  const on = currentBreak(settings, today);
+  const past = (settings.breaks ?? []).filter((b) => b.to != null && b.to < today).slice(-3).reverse();
+  return (
+    <Stack gap="md">
+      <Text size="sm" c="dimmed">
+        Ill, away, or life's just a lot right now? Take a break. Streaks pause instead of breaking, days don't count against you, nothing gets overdue and reminders go quiet. Come back whenever you're ready.
+      </Text>
+      {on ? (
+        <Button size="md" variant="gradient" onClick={() => endBreak(today)}>
+          I'm back (on a break since {fmt(on.from, 'ddd D MMM')})
+        </Button>
+      ) : (
+        <Button size="md" color="teal" variant="light" onClick={() => startBreak(today)}>
+          🌿 Start a break from today
+        </Button>
+      )}
+      {past.length > 0 && (
+        <Stack gap={2}>
+          <Text size="xs" c="dimmed" fw={700}>
+            Past breaks
+          </Text>
+          {past.map((b) => (
+            <Text key={b.from} size="xs" c="dimmed">
+              {fmt(b.from, 'D MMM')} to {fmt(b.to!, 'D MMM YYYY')}
+            </Text>
+          ))}
+        </Stack>
+      )}
     </Stack>
   );
 }
@@ -235,25 +277,24 @@ function CardSettings() {
 function RulesCard() {
   const settings = useApp((s) => s.settings);
   const slipRules = slipFineRules(useSummary().habits, settings);
-  const fine = `£${settings.fineAmount}`;
   const wk = weekdayTargets(settings);
   const we = weekendTargets(settings);
   return (
     <List spacing="sm" size="sm">
       <List.Item>
-        <b>Log every day.</b> Tick things off as you go, then <i>Lock in</i>. You have until midnight at the end of the next day. Miss it and it's <b>{fine} to charity</b>.
+        <b>Tick what you did, whenever suits you.</b> There's no locking in and no deadline. Any answer counts as a day logged.
       </List.Item>
       <List.Item>
-        <b>One day off per week</b> (Mon–Sun). Streaks freeze, nothing counts against you and it counts as logged. Slips you log still count.
+        <b>Streaks forgive one miss.</b> Miss a day and the streak holds; it's only two misses in a row that end it.
       </List.Item>
       <List.Item>
-        <b>Tick everything → the day locks itself</b> and you get a perfect-day bonus. Locking in on time opens a <b>reward chest</b> (a perfect day's is golden).
+        <b>One day off per week</b> (Mon–Sun), and you can <b>take a break</b> in Settings whenever you need one. Nothing counts against you on either.
       </List.Item>
       <List.Item>
-        <b>Check in three times a day</b> for XP, with a bonus for all three. Plus one optional <b>bonus quest</b> a day.
+        <b>Bed & wake are scored on a scale:</b> asleep by {clockLabel(wk.sleep)} and up by {clockLabel(wk.wake)} on weekdays, {clockLabel(we.sleep)} and {clockLabel(we.wake)} at the weekend. Up to an hour late still counts (for less XP), and it shades down to nothing at two hours.
       </List.Item>
       <List.Item>
-        <b>Jobs carry over.</b> If you don't do it, it's back tomorrow (in orange) until you do — or skip one from its sheet.
+        <b>Jobs carry over.</b> If you don't do it, it's back tomorrow until you do, or skip one from its sheet.
       </List.Item>
       {settings.workoutTarget > 0 && (
         <List.Item>
@@ -261,17 +302,14 @@ function RulesCard() {
         </List.Item>
       )}
       <List.Item>
-        <b>Bed & wake:</b> asleep by {clockLabel(wk.sleep)} and up by {clockLabel(wk.wake)} on weekdays; {clockLabel(we.sleep)} and {clockLabel(we.wake)} at the weekend.
-      </List.Item>
-      <List.Item>
-        <b>Bonus habits</b> earn XP but never count against you. <b>Stayed clean</b> must be answered honestly before you lock in — a slip resets the streak
+        <b>Stay-clean habits:</b> just answer honestly. A slip starts the streak again, but it never takes anything away
+        {featureOn(settings, 'jar') ? ' (your reward jar keeps everything in it)' : ''}
         {slipRules.length > 0 ? (
           <>
-            , and{' '}
+            . You've chosen{' '}
             {slipRules.map(({ habit, amount }, i) => (
               <span key={habit.id}>
-                {i > 0 && (i === slipRules.length - 1 ? ' and ' : ', ')}
-                every <b>{slipWord(habit)} slip is £{amount} to charity</b>
+                {i > 0 && (i === slipRules.length - 1 ? ' and ' : ', ')}£{amount} to charity for a {slipWord(habit)} slip
               </span>
             ))}
             .
@@ -279,6 +317,9 @@ function RulesCard() {
         ) : (
           '.'
         )}
+      </List.Item>
+      <List.Item>
+        <b>Bonus habits</b> earn XP but never count against you.
       </List.Item>
     </List>
   );
@@ -291,7 +332,7 @@ function ProfileCard() {
       <TextInput label="Your name" defaultValue={settings.name} onBlur={(e) => updateSettings({ name: e.currentTarget.value.trim() })} />
       <DatePickerInput
         label="Tracking start date"
-        description="Nothing before this date counts (no fines, no streaks)"
+        description="Nothing before this date counts"
         value={settings.startDate}
         maxDate={dateKey()}
         onChange={(d) => d && updateSettings({ startDate: d })}
@@ -425,13 +466,19 @@ export default function SettingsPage() {
   const wk = weekdayTargets(settings);
   const off = FEATURES.filter((f) => !featureOn(settings, f.id)).length;
   const b = budgetSettings(settings);
+  const today = dateKey();
+  const onBreak = currentBreak(settings, today);
+  const days = useApp((s) => s.days);
+  const jar = settings.jar ? jarState(settings.jar, days, today) : null;
+  const extras = FEATURES.filter((f) => featureOn(settings, f.id)).map((f) => f.label);
 
   const sheets: Record<string, { title?: string; body: ReactNode }> = {
     habits: { title: 'Your habits', body: <HabitsEditor /> },
     targets: { title: 'Targets & times', body: <TargetsCard /> },
     features: { title: 'Today page', body: <FeaturesCard /> },
     fines: { title: 'Charity fines', body: <FinesSettings /> },
-    rules: { title: 'The rules', body: <RulesCard /> },
+    break: { title: 'Take a break', body: <BreakSettings /> },
+    rules: { title: 'How it works', body: <RulesCard /> },
     card: { title: 'Card spending', body: <CardSettings /> },
     notifications: { body: <RemindersCard /> },
     watch: { body: <SleepSyncCard /> },
@@ -453,25 +500,29 @@ export default function SettingsPage() {
       <Section title="Your routine">
         <Row emoji="✏️" color="violet" title="Habits" sub={`${summary.habits.length} tracked · edit, reorder, add your own`} onClick={() => open('habits')} />
         <Row emoji="🎯" color="orange" title="Targets & times" sub={`Bed ${clockLabel(wk.sleep)} · up ${clockLabel(wk.wake)} · caffeine ${clockLabel(caffeineCutoff(settings))} · gym ${settings.workoutTarget}×`} onClick={() => open('targets')} />
-        <Row emoji="📱" color="cyan" title="Today page" sub={off ? `${off} switched off` : 'Check-ins, quest, chest, race, SOS, card'} onClick={() => open('features')} />
+        <Row emoji="📱" color="cyan" title="Today page" sub={extras.length ? `${extras.join(', ')}${off ? ` · ${off} more off` : ''}` : 'Just the essentials'} onClick={() => open('features')} />
+        <Row emoji="🌿" color="teal" title="Take a break" sub={onBreak ? `On a break since ${fmt(onBreak.from, 'ddd D MMM')}` : 'Pause everything for a while, nothing lost'} onClick={() => open('break')} />
       </Section>
 
-      <Section title="Accountability">
+      <Section title="Rewards">
+        <Row
+          emoji="🫙"
+          color="yellow"
+          title="Reward jar"
+          sub={jar && settings.jar ? `${pounds(jar.total)} of ${pounds(settings.jar.price)} towards ${settings.jar.goal}` : 'Get paid to stay off nicotine'}
+          onClick={() => useUi.setState({ jarOpen: true })}
+        />
         <Row
           emoji="💷"
           color="red"
           title="Charity fines"
-          sub={[
-            summary.owed ? `£${summary.owed} owed` : null,
-            `£${settings.fineAmount} a missed day`,
-            ...slipFineRules(summary.habits, settings).map(({ habit, amount }) => `£${amount} a ${slipWord(habit)} slip`),
-            summary.owed ? null : settings.charity,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
+          sub={
+            [summary.owed ? `£${summary.owed} owed` : null, ...slipFineRules(summary.habits, settings).map(({ habit, amount }) => `£${amount} a ${slipWord(habit)} slip`)].filter(Boolean).join(' · ') ||
+            'Off'
+          }
           onClick={() => open('fines')}
         />
-        <Row emoji="📜" color="yellow" title="The rules" sub="How it all works" onClick={() => open('rules')} />
+        <Row emoji="📜" color="grape" title="How it works" sub="Streaks, days off, sleep scoring" onClick={() => open('rules')} />
       </Section>
 
       <Section title="Money">

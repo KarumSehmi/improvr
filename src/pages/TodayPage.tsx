@@ -1,109 +1,170 @@
-import { Alert, Group, Stack, Text } from '@mantine/core';
+import { Alert, Button, Card, Group, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconEye, IconEyeOff, IconPlayerPlayFilled } from '@tabler/icons-react';
+import { IconPlayerPlayFilled } from '@tabler/icons-react';
 import { useEffect, useRef } from 'react';
+import CheckinStrip from '../components/Checkins';
 import { DayHeader, WeekStrip } from '../components/DayHeader';
 import HabitRow from '../components/HabitRow';
-import HeroCard, { StatPills } from '../components/HeroCard';
+import JarCard from '../components/JarCard';
 import Notice from '../components/Notice';
 import QuestCard from '../components/QuestCard';
-import SectionCard from '../components/SectionCard';
 import TodoCard from '../components/Todos';
 import TrainingCard from '../components/TrainingCard';
 import UpNextCard from '../components/UpNextCard';
 import WrapUpCard from '../components/WrapUpCard';
-import { Tap } from '../components/ui';
+import { ScoreRing, Tap } from '../components/ui';
 import { accent } from '../lib/style';
-import { markNotDone, slipWord, tickAll } from '../lib/actions';
+import { endBreak } from '../lib/actions';
 import { birthdaysOn } from '../lib/calendar';
-import { QUOTE, SECTIONS, STREAK_MILESTONES, featureOn, sectionHour } from '../lib/config';
-import { burst, fireworks } from '../lib/celebrate';
-import { addDays, fmt, formatCountdown, logDeadline, relativeDay, weekStart, type DateKey } from '../lib/dates';
-import { isOpen, weekStats, type DayEval, type Streak, type Summary } from '../lib/engine';
-import { goTo, logDate, openDay, openSos, setHideDone, useNow, useSummary, useToday, useUi } from '../lib/hooks';
-import { lockDay } from '../lib/lock';
-import { logicalNow, sectionLater, sectionStatus } from '../lib/moments';
-import { updateDay, useApp } from '../lib/store';
-
-const hourLabel = (h: number) => (h % 12 || 12) + (h % 24 < 12 ? 'am' : 'pm');
-
-/** What the fines were for: "2 days not locked in · 1 nicotine slip". */
-function fineReasons(summary: Summary): string {
-  const out: string[] = [];
-  const late = summary.lateDays.length;
-  if (late) out.push(`${late} day${late === 1 ? '' : 's'} not locked in on time`);
-  const slips = new Map<string, number>();
-  for (const f of summary.slipFines) slips.set(slipWord(f.habit), (slips.get(slipWord(f.habit)) ?? 0) + 1);
-  for (const [what, n] of slips) out.push(`${n} ${what} slip${n === 1 ? '' : 's'}`);
-  return out.join(' · ');
-}
-
-function sectionsComplete(e: DayEval): Record<string, boolean> {
-  const out: Record<string, boolean> = {};
-  for (const s of SECTIONS) {
-    const req = e.items.filter((i) => i.habit.section === s.id && i.required);
-    out[s.id] = req.length > 0 && req.every((i) => i.done);
-  }
-  return out;
-}
+import { QUOTE, SECTIONS, SECTION_BY_ID, STREAK_MILESTONES, featureOn } from '../lib/config';
+import { fireworks } from '../lib/celebrate';
+import { addDays, diffDays, fmt, weekStart, type DateKey } from '../lib/dates';
+import { currentBreak, isOpen, missedYesterday, weekStats, type DayEval, type Summary } from '../lib/engine';
+import { goTo, logDate, openDay, useNow, useSummary, useToday, useUi } from '../lib/hooks';
+import { logicalNow } from '../lib/moments';
+import { todosOn } from '../lib/todos';
+import { useApp } from '../lib/store';
 
 /** Confetti + toasts when something good happens (derived from state changes, so it works from any tap). */
-function useCelebrations(date: DateKey, e: DayEval | undefined, summary: Summary, open: boolean) {
+function useCelebrations(date: DateKey, e: DayEval | undefined, summary: Summary) {
   const streaks = summary.habitStreaks;
-  const prev = useRef<{ date: DateKey; sections: Record<string, boolean>; perfect: boolean; streaks: Record<string, Streak> } | null>(null);
+  const prev = useRef<{ date: DateKey; perfect: boolean; done: Set<string> } | null>(null);
   useEffect(() => {
     if (!e) return;
-    const sections = sectionsComplete(e);
     const p = prev.current;
-    prev.current = { date, sections, perfect: e.perfect, streaks };
-
-    // A perfect day locks itself in.
-    if (e.perfect && !e.closed && open) {
-      updateDay(date, (l) => {
-        l.closedAt ??= Date.now();
-      });
-    }
+    const done = new Set(e.items.filter((i) => i.done).map((i) => i.habit.id));
+    prev.current = { date, perfect: e.perfect, done };
     if (!p || p.date !== date) return;
 
     if (e.perfect && !p.perfect) {
       fireworks();
-      notifications.show({ color: 'yellow', title: '🏆 Perfect day!', message: '+25 bonus XP. This is who you are now.' });
+      notifications.show({ color: 'yellow', title: '🏆 Everything done!', message: '+25 bonus XP. This is who you are now.' });
       return;
     }
-    for (const s of SECTIONS) {
-      if (sections[s.id] && !p.sections[s.id]) {
-        burst();
-        notifications.show({ color: 'teal', title: `${s.emoji} ${s.title} done!`, message: 'Keep the momentum going.' });
-      }
-    }
+    // Only for something you've just ticked (not when the numbers shift for another reason).
     for (const h of summary.habits) {
       const n = streaks[h.id]?.current ?? 0;
-      if (n > (p.streaks[h.id]?.current ?? 0) && STREAK_MILESTONES.includes(n)) {
-        notifications.show({ color: 'orange', title: `🔥 ${n}-day streak!`, message: `${h.emoji} ${h.label}` });
+      if (done.has(h.id) && !p.done.has(h.id) && STREAK_MILESTONES.includes(n)) {
+        notifications.show({ color: 'orange', title: `🔥 ${n} in a row!`, message: `${h.emoji} ${h.label}` });
       }
     }
-  }, [date, e, streaks, open, summary.habits]);
+  }, [date, e, streaks, summary.habits]);
+}
+
+/** A few words that fit how the day's going. Never a telling-off. */
+function encouragement(e: DayEval, live: boolean, hour: number): string {
+  if (e.perfect) return 'Everything done. Proper day.';
+  if (!e.logged) return live && hour < 12 ? 'Start with one thing.' : 'Whatever you manage today counts.';
+  const left = e.required - e.completed;
+  if (left === 1) return 'One left.';
+  if ((e.pct ?? 0) >= 50) return 'Over halfway. Nice.';
+  return 'Every tick counts. Keep going.';
+}
+
+/** The day at a glance: the score, what's done, and the streaks worth seeing. Only good news down here. */
+function DaySummary({ e, summary, live, hour }: { e: DayEval; summary: Summary; live: boolean; hour: number }) {
+  const pct = e.pct ?? 0;
+  const free = summary.habits.some((h) => h.id === 'vape') ? (summary.habitStreaks.vape?.current ?? 0) : 0;
+  const logged = summary.logStreak.current;
+  const ws = weekStart(summary.today);
+  const focusId = summary.settings.focus?.week === ws ? summary.settings.focus.habitId : null;
+  const focus = focusId ? weekStats(summary, ws).rates.find((r) => r.habit.id === focusId) : undefined;
+  const chips = [
+    logged >= 2 && `🔥 ${logged} days logged`,
+    free >= 1 && `🚭 ${free} day${free === 1 ? '' : 's'} nicotine-free`,
+    focus && `🎯 ${focus.habit.label} ${focus.done}/${focus.required}`,
+  ].filter(Boolean) as string[];
+  return (
+    <Card p="md" className="hero">
+      <Group wrap="nowrap" gap="md" align="center">
+        <ScoreRing value={e.dayOff ? 100 : pct} size={84} stroke={9} color={e.dayOff ? 'blue' : pct >= 100 ? 'teal' : 'brand'}>
+          <Text fz={22} fw={900} lh={1} className="num" lts={-0.6}>
+            {e.paused ? '🌿' : e.dayOff ? '🏖️' : `${pct}%`}
+          </Text>
+        </ScoreRing>
+        <Stack gap={3} style={{ flex: 1, minWidth: 0 }}>
+          <Text fz={20} fw={850} lh={1.15} lts={-0.3}>
+            {e.dayOff ? (
+              e.paused ? 'On a break' : 'Day off'
+            ) : (
+              <>
+                <span className="num">{e.completed}</span>
+                <Text span c="dimmed" fw={700} fz={16}>
+                  {' '}
+                  of {e.required} done
+                </Text>
+              </>
+            )}
+          </Text>
+          <Text size="sm" fw={650} c="dimmed" lh={1.3}>
+            {e.paused ? 'Nothing here counts against you.' : e.dayOff ? 'Streaks frozen. Enjoy it.' : encouragement(e, live, hour)}
+          </Text>
+          {e.points > 0 && (
+            <Text size="xs" fw={850} c="var(--xp)">
+              +{e.points} XP
+            </Text>
+          )}
+        </Stack>
+      </Group>
+      {live && !e.dayOff && featureOn(summary.settings, 'checkins') && (
+        <div style={{ marginTop: 12 }}>
+          <CheckinStrip date={e.date} log={e.log} />
+        </div>
+      )}
+      {chips.length > 0 && (
+        <Group gap={6} mt={12}>
+          {chips.map((c) => (
+            <Tap key={c} className="chip" data-small onClick={() => goTo('progress')}>
+              {c}
+            </Tap>
+          ))}
+        </Group>
+      )}
+    </Card>
+  );
+}
+
+/** While you're on a break: nothing to do, and a way back when you're ready. */
+function BreakCard({ from, today }: { from: DateKey; today: DateKey }) {
+  const n = diffDays(today, from) + 1;
+  return (
+    <Card p="lg" className="hero" style={accent('teal')}>
+      <Text fz={40} lh={1}>
+        🌿
+      </Text>
+      <Text fz={22} fw={850} mt="sm" lts={-0.3}>
+        You're on a break
+      </Text>
+      <Text size="sm" c="dimmed" fw={600} mt={6}>
+        {n === 1 ? 'Since today.' : `Day ${n}, since ${fmt(from, 'D MMMM')}.`} Nothing is due, nothing counts against you, and your streaks are paused, not lost. Look after yourself. Come
+        back whenever you're ready.
+      </Text>
+      <Button mt="lg" size="md" variant="gradient" fullWidth onClick={() => endBreak(today)}>
+        I'm ready to come back
+      </Button>
+    </Card>
+  );
 }
 
 export default function TodayPage() {
   const today = useToday();
   const now = useNow();
   const viewDate = useUi((s) => s.viewDate);
-  const hideDone = useUi((s) => s.hideDone);
   const summary = useSummary();
   const days = useApp((s) => s.days);
   const settings = useApp((s) => s.settings);
   const birthdays = useApp((s) => s.birthdays);
+  const todos = useApp((s) => s.todos);
 
   const date = viewDate ?? logDate(now, summary);
   const e = summary.evalByDate[date];
   const open = isOpen(date, today);
-  // Is this day "now"? (Up past midnight still counts as the day before.) Then things not due yet fold away.
+  // Is this day "now"? (Up past midnight still counts as the day before.)
   const moment = logicalNow(new Date(now));
   const live = date === moment.date;
-  const evening = !live || moment.hour >= 18;
+  const away = currentBreak(settings, today);
 
-  useCelebrations(date, e, summary, open);
+  useCelebrations(date, e, summary);
 
   const header = (
     <>
@@ -123,18 +184,26 @@ export default function TodayPage() {
     );
   }
 
-  const prevNote = days[addDays(date, -1)]?.note?.trim();
-  const otherPending = summary.openUnlogged.filter((d) => d !== date && d !== today);
-  const yesterdayPct = summary.evalByDate[addDays(date, -1)]?.pct ?? null;
+  if (away && e.paused && !viewDate) {
+    return (
+      <Stack gap={14} maw={560}>
+        {header}
+        <BreakCard from={away.from} today={today} />
+      </Stack>
+    );
+  }
 
-  const ws = weekStart(today);
-  const focusId = settings.focus?.week === ws ? settings.focus.habitId : null;
-  const focusRate = focusId ? weekStats(summary, ws).rates.find((r) => r.habit.id === focusId) : undefined;
-  const focus = focusRate ? { habit: focusRate.habit, done: focusRate.done, required: focusRate.required } : null;
+  const prevNote = days[addDays(date, -1)]?.note?.trim();
   const outside = date < addDays(today, -6);
   const bdays = date === today ? birthdaysOn(birthdays, today) : [];
-  const left = e.items.filter((i) => i.required && !i.done && !i.missed && !i.skipped).length;
-  const sos = featureOn(settings, 'sos');
+  const items = e.items.filter((i) => i.visible);
+  const left = items.filter((i) => i.required && !i.done && !i.missed && !i.skipped).length;
+  const ws = weekStart(today);
+  const focusId = settings.focus?.week === ws ? settings.focus.habitId : null;
+  // A short list reads best as one list; a long one gets small headings for the parts of the day.
+  const headings = items.length > 7;
+  const vape = items.some((i) => i.habit.id === 'vape');
+  const hasTodos = date === today && todosOn(todos, today, today).length > 0;
 
   return (
     <div className="today-grid">
@@ -142,28 +211,11 @@ export default function TodayPage() {
         {header}
 
         {outside && <Notice emoji="📅" color="violet" title={`Viewing ${fmt(date, 'dddd D MMM YYYY')}`} action={{ label: 'Today', onClick: () => openDay(null) }} />}
-        {summary.owed > 0 && (
-          <Notice
-            emoji="💷"
-            color="red"
-            title={`You owe £${summary.owed} to ${settings.charity}`}
-            sub={fineReasons(summary)}
-            action={{ label: 'Pay', onClick: () => goTo('progress', { progressTab: 'money' }) }}
-          />
-        )}
-        {otherPending.map((d) => (
-          <Notice
-            key={d}
-            emoji="⏳"
-            title={`${relativeDay(d, today)} isn't locked in`}
-            sub={`${formatCountdown(logDeadline(d) - now)} left before it costs £${settings.fineAmount}`}
-            action={{ label: 'Log it', onClick: () => openDay(d) }}
-          />
-        ))}
+        {e.paused && <Notice emoji="🌿" color="teal" title="This day was part of a break" sub="Nothing here counts against you. Anything you fill in still counts for you." />}
+        {summary.owed > 0 && <Notice emoji="💷" color="orange" title={`£${summary.owed} to ${settings.charity}`} sub="From the slip fine you set" action={{ label: 'See', onClick: () => goTo('progress', { progressTab: 'money' }) }} />}
         {bdays.length > 0 && <Notice emoji="🎂" color="pink" title={`It's ${bdays.map((b) => b.name).join(' & ')}'s birthday today`} sub="Send a message!" />}
 
-        <HeroCard date={date} evaluation={e} yesterdayPct={yesterdayPct} summary={summary} focus={focus} />
-        <StatPills summary={summary} />
+        <DaySummary e={e} summary={summary} live={live} hour={moment.hour} />
 
         {prevNote && (
           <div style={{ ...accent('violet'), borderLeft: '3px solid var(--accent)', padding: '2px 0 2px 12px' }}>
@@ -174,100 +226,63 @@ export default function TodayPage() {
           </div>
         )}
 
-        {open && <UpNextCard date={date} evaluation={e} summary={summary} onLock={() => lockDay(date, e, open)} />}
+        {open && featureOn(settings, 'upnext') && <UpNextCard date={date} evaluation={e} summary={summary} />}
 
-        {date === today && <TodoCard today={today} />}
+        {hasTodos && <TodoCard today={today} />}
       </div>
 
       <div className="today-col">
-        {!e.dayOff && (
-          <Group justify="space-between" mt={4} px={2}>
-            <div className="eyebrow">
-              Your list · {e.completed}/{e.required}
-            </div>
-            <Group gap={6}>
-              {open && left > 0 && (
+        {items.length > 0 && (
+          <Card p="sm" px="md" id="your-list">
+            <Group justify="space-between" mb={2} wrap="nowrap">
+              <div className="eyebrow">{live ? 'Today' : fmt(date, 'dddd')}</div>
+              {open && left > 1 && !e.dayOff && (
                 <Tap className="chip" data-small onClick={() => useUi.setState({ wrapDate: date })}>
-                  <IconPlayerPlayFilled size={11} /> Go through {left}
+                  <IconPlayerPlayFilled size={11} /> One at a time
                 </Tap>
               )}
-              <Tap className="chip" data-small data-active={hideDone || undefined} onClick={() => setHideDone(!hideDone)} aria-pressed={hideDone}>
-                {hideDone ? <IconEyeOff size={13} /> : <IconEye size={13} />} {hideDone ? 'Done hidden' : 'Hide done'}
-              </Tap>
             </Group>
-          </Group>
-        )}
-
-        {SECTIONS.map((sec) => {
-          const status = sectionStatus(e, sec.id);
-          const { items, open: left } = status;
-          if (!items.length) return null;
-          const quickable = left.filter((i) => (sec.id === 'clean' ? i.habit.kind === 'avoid' : ['check', 'chore', 'dose'].includes(i.habit.kind) && !i.habit.skippable));
-          // Stayed clean always needs an honest answer, so it can't just be closed.
-          const closable = left.length > 0 && left.every((i) => i.habit.kind !== 'avoid');
-          const reason = sec.id === 'clean' && summary.habits.some((h) => h.id === 'vape') ? settings.reasons?.vape : null;
-          return (
-            <Stack key={sec.id} gap={14}>
-              <SectionCard
-                id={sec.id}
-                emoji={sec.emoji}
-                title={sec.title}
-                subtitle={reason ? `🚭 ${reason}` : sec.subtitle}
-                color={sec.color}
-                status={status}
-                quick={
-                  quickable.length >= 2
-                    ? { label: sec.id === 'clean' ? 'All clean' : 'All ✓', onClick: (ev) => tickAll(date, quickable.map((i) => i.habit), ev) }
-                    : null
-                }
-                later={live && !status.closed && sectionLater(sec.id, moment.hour, settings) ? `from ${hourLabel(sectionHour(settings, sec.id))}` : null}
-                onCloseRest={closable ? () => markNotDone(date, left.map((i) => i.habit)) : null}
-                dayClosed={e.closed}
-                rows={items.map((item) => {
-                  const streak = summary.habitStreaks[item.habit.id];
-                  return {
-                    id: item.habit.id,
-                    done: item.done || item.skipped,
-                    node: (
+            {SECTIONS.map((sec) => {
+              const rows = items.filter((i) => i.habit.section === sec.id);
+              if (!rows.length) return null;
+              return (
+                <div key={sec.id} id={`section-${sec.id}`}>
+                  {headings && (
+                    <div className="eyebrow" style={{ ...accent(sec.color), color: 'var(--accent-text)', marginTop: 12, marginBottom: 2 }}>
+                      {sec.emoji} {sec.title}
+                    </div>
+                  )}
+                  {rows.map((item) => {
+                    const streak = summary.habitStreaks[item.habit.id];
+                    return (
                       <HabitRow
                         key={item.habit.id}
                         item={item}
                         date={date}
                         log={e.log}
                         streak={streak}
-                        color={sec.color}
+                        color={SECTION_BY_ID[item.habit.section].color}
                         focus={item.habit.id === focusId}
-                        atRisk={live && moment.hour >= 18 && streak.current >= 3 && !item.done && !item.missed && item.required}
+                        atRisk={streak.current >= 2 && !item.done && item.required && missedYesterday(summary, item.habit.id, date)}
                       />
-                    ),
-                  };
-                })}
-                footer={
-                  sec.id === 'clean' && sos ? (
-                    <Tap
-                      onClick={() => openSos()}
-                      className="chip"
-                      style={{ ...accent('red'), width: '100%', justifyContent: 'center', marginTop: 8, color: 'var(--accent-text)', background: 'var(--accent-soft)' }}
-                    >
-                      🆘 Craving? Ride it out for 10 minutes
-                    </Tap>
-                  ) : null
-                }
-              />
-              {sec.id === 'day' && settings.workoutTarget > 0 && <TrainingCard date={date} streak={summary.trainingStreak} />}
-            </Stack>
-          );
-        })}
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </Card>
+        )}
+
+        {vape && featureOn(settings, 'jar') && <JarCard />}
+
+        {settings.workoutTarget > 0 && <TrainingCard date={date} streak={summary.trainingStreak} />}
 
         {featureOn(settings, 'quest') && open && !e.dayOff && <QuestCard date={date} log={e.log} />}
 
-        <WrapUpCard date={date} evaluation={e} early={!evening} />
+        <WrapUpCard date={date} evaluation={e} />
 
         <Text size="xs" c="dimmed" ta="center" fs="italic" mt="sm">
           “{QUOTE}”
-        </Text>
-        <Text size="xs" c="dimmed" ta="center" mt={-8} style={{ opacity: 0.7 }}>
-          Tip: press and hold anything for more options
         </Text>
       </div>
     </div>

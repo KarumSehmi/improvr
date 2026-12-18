@@ -29,10 +29,11 @@ describe('weekends are more relaxed', () => {
     expect(habitLabel(BUILT_IN_BY_ID.pills, settings, SAT)).toBe('Took all my pills');
   });
 
-  it('the Apple Watch judges against the day\'s targets', () => {
+  it('the Apple Watch judges against the day\'s targets (up to an hour late still counts)', () => {
     expect(judgeSleep('01:30', '10:00', sleepTargets(settings, SAT))).toEqual({ sleepOk: true, wakeOk: true });
-    expect(judgeSleep('01:30', '10:00', sleepTargets(settings, MON))).toEqual({ sleepOk: false, wakeOk: false });
-    expect(judgeSleep('02:10', '10:45', sleepTargets(settings, SUN))).toEqual({ sleepOk: false, wakeOk: false });
+    expect(judgeSleep('01:30', '10:00', sleepTargets(settings, MON))).toEqual({ sleepOk: true, wakeOk: true });
+    expect(judgeSleep('02:10', '10:15', sleepTargets(settings, MON))).toEqual({ sleepOk: false, wakeOk: false });
+    expect(judgeSleep('03:10', '11:45', sleepTargets(settings, SUN))).toEqual({ sleepOk: false, wakeOk: false });
   });
 
   it('the bedtime and morning reminders move later too', () => {
@@ -64,27 +65,36 @@ describe('weekends are more relaxed', () => {
   it('the Apple Watch handles a target before midnight', () => {
     const early = { ...settings, weekday: { sleep: '23:30', wake: '07:30' } };
     expect(judgeSleep('23:10', '07:00', sleepTargets(early, TUE)).sleepOk).toBe(true);
-    expect(judgeSleep('23:40', '07:00', sleepTargets(early, TUE)).sleepOk).toBe(false);
-    expect(judgeSleep('00:20', '07:00', sleepTargets(early, TUE)).sleepOk).toBe(false);
+    expect(judgeSleep('00:20', '07:00', sleepTargets(early, TUE)).sleepOk).toBe(true); // 50 minutes late
+    expect(judgeSleep('00:40', '07:00', sleepTargets(early, TUE)).sleepOk).toBe(false);
     expect(judgeSleep('21:50', '07:00', sleepTargets(early, TUE)).sleepOk).toBe(true);
   });
 });
 
 describe('not too many notifications', () => {
-  const days: Record<string, DayLog> = { '2026-09-28': {} }; // yesterday not locked in
-  const summary = summarize({ days, events: {}, birthdays: {}, payments: {}, todos: {}, spending: {}, settings }, TUE);
-  const ids = (hh: number, mm: number, sent: Record<string, string>, max?: number) =>
-    dueNudges({ summary: { ...summary, settings: { ...settings, notifyMax: max } }, date: TUE, minutes: hh * 60 + mm, sent }).map((n) => n.id);
-  const four = { morning: TUE, caffeine: TUE, afternoon: TUE, todos: TUE };
+  const withCheckins = { ...settings, features: { checkins: true } };
+  const summaryOf = (days: Record<string, DayLog>, extra = {}) => summarize({ days, events: {}, birthdays: {}, payments: {}, todos: {}, spending: {}, settings: { ...withCheckins, ...extra } }, TUE);
+  const ids = (hh: number, mm: number, sent: Record<string, string>, max?: number, summary = summaryOf({})) =>
+    dueNudges({ summary: { ...summary, settings: { ...summary.settings, notifyMax: max } }, date: TUE, minutes: hh * 60 + mm, sent }).map((n) => n.id);
+  const three = { morning: TUE, caffeine: TUE, afternoon: TUE };
 
-  it('at most 4 reminders a day by default', () => {
+  it('at most 3 reminders a day by default', () => {
     expect(ids(19, 5, {})).toContain('evening');
-    expect(ids(19, 5, four)).not.toContain('evening');
-    expect(ids(19, 5, four, 0)).toContain('evening'); // no limit
+    expect(ids(19, 5, three)).not.toContain('evening');
+    expect(ids(19, 5, three, 0)).toContain('evening'); // no limit
   });
 
-  it('fine and lock-in warnings always come through', () => {
-    expect(ids(20, 5, four)).toContain('deadline');
-    expect(ids(22, 35, four)).toContain('lockin');
+  it('one gentle evening nudge if nothing is logged yet, and none at all on a break', () => {
+    expect(ids(22, 35, three, 0)).toContain('lockin');
+    expect(ids(22, 35, three, 0, summaryOf({ [TUE]: { done: { pills: true } } }))).not.toContain('lockin');
+    expect(ids(22, 35, {}, 0, summaryOf({}, { breaks: [{ from: MON, to: null }] }))).toEqual([]);
+  });
+
+  it('a streak that missed yesterday gets a "don\'t miss twice" nudge', () => {
+    const pills: DayLog = { done: { pills: true } };
+    const summary = summaryOf({ '2026-09-24': pills, '2026-09-25': pills, '2026-09-26': pills, '2026-09-27': pills, [MON]: { mood: 3 }, [TUE]: { mood: 4 } });
+    const lockin = dueNudges({ summary, date: TUE, minutes: 22 * 60 + 35, sent: {} }).find((n) => n.id === 'lockin');
+    expect(lockin?.title).toBe("🔥 Don't miss twice");
+    expect(lockin?.body).toMatch(/Took all my pills \(4\)/);
   });
 });
