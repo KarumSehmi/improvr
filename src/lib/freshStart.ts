@@ -22,12 +22,13 @@ export interface PickGroup {
 
 /** The built-in habits, in a handful of plain choices. The first six are the suggested start. */
 const BUILT_IN_GROUPS: PickGroup[] = [
-  { key: 'sleep', emoji: '😴', label: 'Sleep', detail: 'When you fell asleep and got up, scored on a scale', ids: ['sleep', 'wake'], suggested: true },
-  { key: 'pills', emoji: '💊', label: 'Pills', detail: 'And refilling the organiser every other Sunday', ids: ['pills', 'pillRefill'], suggested: true },
+  { key: 'wake', emoji: '☀️', label: 'Getting up', detail: 'What time you got up, scored on a scale', ids: ['wake'], suggested: true },
+  { key: 'pills', emoji: '💊', label: 'Pills', detail: 'At night, and refilling the organiser every other Sunday', ids: ['pills', 'pillRefill'], suggested: true },
   { key: 'water', emoji: '🚰', label: 'Water', ids: ['water'], suggested: true },
   { key: 'vape', emoji: '🚭', label: 'No nicotine', detail: 'With the reward jar', ids: ['vape'], suggested: true },
   { key: 'gym', emoji: '🏋️', label: 'Gym', detail: 'Sessions a week', ids: [], gym: true, suggested: true },
   { key: 'weigh', emoji: '⚖️', label: 'Weight', detail: 'Not daily. A nudge after a week', ids: ['weigh'], suggested: true },
+  { key: 'bedtime', emoji: '😴', label: 'Bedtime', detail: 'When you fell asleep', ids: ['sleep'], suggested: false },
   { key: 'teeth', emoji: '🪥', label: 'Teeth', detail: 'Brush morning and night, floss', ids: ['teethAm', 'teethPm', 'floss'], suggested: false },
   { key: 'food', emoji: '🍗', label: 'Food', detail: 'MacroFactor, protein, creatine', ids: ['macro', 'protein', 'creatine'], suggested: false },
   { key: 'room', emoji: '🧹', label: 'Room and washing', detail: 'The daily tidy and the weekly jobs', ids: ['clothes', 'glasses', 'rubbish', 'bin', 'surfaces', 'bathroom', 'hoover', 'washing', 'sheets'], suggested: false },

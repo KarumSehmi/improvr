@@ -66,10 +66,10 @@ export type HabitEdit = Partial<Pick<Habit, 'label' | 'emoji' | 'section' | 'poi
 
 /** `from` = the hour a section becomes relevant (before that it's folded away as "later" on Today). */
 export const SECTIONS: { id: SectionId; title: string; short: string; emoji: string; subtitle: string; color: string; from: number }[] = [
-  { id: 'morning', title: 'Morning', short: 'Morning', emoji: '🌅', subtitle: 'Weigh in, pills & minoxidil, teeth, face', color: 'orange', from: 4 },
+  { id: 'morning', title: 'Morning', short: 'Morning', emoji: '🌅', subtitle: 'Weigh in, minoxidil, teeth, face', color: 'orange', from: 4 },
   { id: 'day', title: 'Through the day', short: 'Day', emoji: '⚡', subtitle: 'Water, food & creatine', color: 'cyan', from: 10 },
   { id: 'room', title: 'Room', short: 'Room', emoji: '🧹', subtitle: 'Carries over until done', color: 'grape', from: 12 },
-  { id: 'night', title: 'Night', short: 'Night', emoji: '🌙', subtitle: 'Teeth & floss, skin, finasteride', color: 'indigo', from: 20 },
+  { id: 'night', title: 'Night', short: 'Night', emoji: '🌙', subtitle: 'Pills, teeth & floss, skin, finasteride', color: 'indigo', from: 20 },
   { id: 'clean', title: 'Stayed clean', short: 'Clean', emoji: '🛡️', subtitle: 'Be honest', color: 'teal', from: 20 },
 ];
 
@@ -109,8 +109,8 @@ export const BUILT_IN_HABITS: Habit[] = [
     points: 20,
     important: true,
   },
-  { id: 'pills', label: 'Took all my pills', emoji: '💊', section: 'morning', kind: 'check', points: 10 },
-  { id: 'minoxidil', label: 'Took minoxidil', emoji: '💆', section: 'morning', kind: 'check', points: 10, hint: 'with pills', since: ADDED_MINOXIDIL },
+  { id: 'pills', label: 'Took all my pills', emoji: '💊', section: 'night', kind: 'check', points: 10 },
+  { id: 'minoxidil', label: 'Took minoxidil', emoji: '💆', section: 'morning', kind: 'check', points: 10, since: ADDED_MINOXIDIL },
   { id: 'teethAm', label: 'Brushed teeth', emoji: '🪥', section: 'morning', kind: 'check', points: 5, hint: 'AM', since: ADDED_TEETH },
   { id: 'faceAm', label: 'Face wash + moisturiser', emoji: '🧴', section: 'morning', kind: 'check', points: 5, hint: 'AM' },
   { id: 'pillRefill', label: 'Refill pill organiser', emoji: '🗓️', section: 'morning', kind: 'chore', points: 15, schedule: { weekday: 0, everyWeeks: 2 } },

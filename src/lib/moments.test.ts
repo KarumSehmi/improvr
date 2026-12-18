@@ -70,11 +70,13 @@ describe('giving blood', () => {
 });
 
 describe('minoxidil and the 15 min workout', () => {
-  it('minoxidil is on the morning list, straight after pills', () => {
+  it('minoxidil is on the morning list; pills are at night', () => {
     expect(BUILT_IN_BY_ID.minoxidil.section).toBe('morning');
+    expect(BUILT_IN_BY_ID.pills.section).toBe('night');
     const s = summarize(data(), '2026-10-04');
     const morning = s.evalByDate['2026-10-04'].items.filter((i) => i.visible && i.habit.section === 'morning').map((i) => i.habit.id);
-    expect(morning.indexOf('minoxidil')).toBe(morning.indexOf('pills') + 1);
+    expect(morning).toContain('minoxidil');
+    expect(morning).not.toContain('pills');
     expect(s.evalByDate['2026-09-29'].items.find((i) => i.habit.id === 'minoxidil')?.visible).toBe(false); // before it was added
   });
 

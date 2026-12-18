@@ -18,16 +18,17 @@ describe('welcome back', () => {
     expect(new Set(ids)).toEqual(new Set(allHabits(settings).map((h) => h.id)));
   });
 
-  it('starts with a handful: sleep, pills, water, no nicotine, the gym and weight', () => {
+  it('starts with a handful: getting up, pills, water, no nicotine, the gym and weight', () => {
     const on = pickGroups(settings).filter((g) => g.suggested).map((g) => g.key);
-    expect(on).toEqual(['sleep', 'pills', 'water', 'vape', 'gym', 'weigh']);
+    expect(on).toEqual(['wake', 'pills', 'water', 'vape', 'gym', 'weigh']);
   });
 
   it('switches off everything not picked, and back on what is', () => {
     const groups = pickGroups({ ...settings, hiddenHabits: ['water'] });
-    const out = applyPicks({ ...settings, hiddenHabits: ['water'] }, groups, new Set(['sleep', 'water']));
+    const out = applyPicks({ ...settings, hiddenHabits: ['water'] }, groups, new Set(['wake', 'water']));
     expect(out.hiddenHabits).not.toContain('water');
-    expect(out.hiddenHabits).not.toContain('sleep');
+    expect(out.hiddenHabits).not.toContain('wake');
+    expect(out.hiddenHabits).toContain('sleep'); // bedtime is its own choice, off to start with
     expect(out.hiddenHabits).toContain('vape');
     expect(out.hiddenHabits).toContain('teethAm');
     expect(out.workoutTarget).toBe(0); // gym not picked: Training is hidden
@@ -110,5 +111,18 @@ describe('the fresh-start migration', () => {
     expect(summary.totalXp).toBe(0);
     runMigrations(); // only once
     expect(useApp.getState().settings.startDate).toBe(today);
+  });
+});
+
+describe('bedtime off, pills at night', () => {
+  it('hides bedtime (getting up stays) and moves pills to the night, once', () => {
+    useApp.setState({ settings: { ...defaultSettings(START), habitEdits: { pills: { section: 'morning', points: 20 } }, migrations: [] } });
+    runMigrations();
+    const s = useApp.getState().settings;
+    expect(s.hiddenHabits).toContain('sleep');
+    expect(s.hiddenHabits).not.toContain('wake');
+    const pills = allHabits(s).find((h) => h.id === 'pills')!;
+    expect(pills.section).toBe('night');
+    expect(pills.points).toBe(20); // your other changes stay
   });
 });

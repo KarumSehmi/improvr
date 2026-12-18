@@ -110,6 +110,19 @@ const STEPS: { id: string; run: () => void }[] = [
       }
     },
   },
+  {
+    // Bedtime's gone (only when you got up matters), and pills moved to the night. Turn bedtime back on in
+    // Settings → Habits if you ever want it.
+    id: 'no-bedtime-pills-at-night',
+    run: () => {
+      const { hiddenHabits = [], habitEdits = {} } = useApp.getState().settings;
+      const { section: _, ...pills } = habitEdits.pills ?? {};
+      updateSettings({
+        hiddenHabits: hiddenHabits.includes('sleep') ? hiddenHabits : [...hiddenHabits, 'sleep'],
+        ...(habitEdits.pills?.section ? { habitEdits: { ...habitEdits, pills } } : {}),
+      });
+    },
+  },
 ];
 
 export function runMigrations() {
